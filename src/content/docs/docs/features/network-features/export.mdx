@@ -46,7 +46,7 @@ A validator keeps its keys in the file named by `[export_key_file]`. Back it up:
 
 ## Becoming an exporter
 
-An account's standing on one network is recorded in an [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) ledger entry. Until it is a listed exporter on that network, `xport()` cannot be used there.
+An account's standing on one network is recorded in an [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) ledger entry. An export needs two things there: a signer list recorded for the account, without which the `Export` fails with `tecNO_TARGET`, and a ticket the ledger knows of. The ledger keeps the ticket pool supplied only for a listed exporter, so an account becomes one first.
 
 1. **Build the signer list.** Call [`export_setup`](/docs/features/http-websocket-apis/export-setup). It returns a `SignerListSet` for the other network that lists the UNL's current export keys, with a quorum of 80% of the signers rounded up.
 2. **Sign and submit it on the other network.** Autofill `Sequence` and `Fee` there, sign with the account's own key, and submit with any XRPL library. This is a normal transaction on that network. The `OperationLimit` field it carries binds it to Xahau so that its proof can be imported here.
