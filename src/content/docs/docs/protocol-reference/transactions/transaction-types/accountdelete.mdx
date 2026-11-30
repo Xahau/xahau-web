@@ -59,3 +59,11 @@ Besides errors that can occur for all transactions, AccountDelete transactions c
 | `tecHAS_OBLIGATIONS` | Occurs if the account to be deleted is connected to objects that cannot be deleted in the ledger. (This includes objects created by other accounts, such as escrows and for example NFT's minted, [even if owned by another account](https://github.com/Xahau/xahaud/blob/dev/src/ripple/app/tx/impl/DeleteAccount.cpp#L197).) |
 | `tefTOO_BIG`         | Occurs if the sending account is linked to more than 1000 objects in the ledger. The transaction could succeed on retry if some of those objects were deleted separately first.                                                                                                                                                     |
 
+### Export
+
+_(Added by the [Export amendment][].)_
+
+With the Export amendment, `tecHAS_OBLIGATIONS` also applies to:
+
+* an account that owns an [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) or [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) object, because AccountDelete does not remove those;
+* the account of a validator listed in the `ActiveValidators` of the [UNLReport](/docs/protocol-reference/ledger-data/ledger-objects-types/unl-report). It holds the validator's export keys, and the next GenesisMint would create it again with new funds. Once the validator is off the UNLReport the account can be deleted.

@@ -99,7 +99,7 @@ The signing window counts Xahau ledgers, but the expiry clock is the other netwo
 
 ## Callbacks
 
-The hook's [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback) runs once per export. In it, `otxn_id()` returns the id of the `Export` transaction, the value `xport()` gave the hook. `otxn_id(1)` is the transaction that brought the news.
+The hook's [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback) runs once per export. In it, `otxn_id()` returns the id of the `Export` transaction, the value `xport()` gave the hook. With `flags` of `1` it returns the id of the transaction that brought the news.
 
 | `what` | Meaning | Triggers |
 | --- | --- | --- |

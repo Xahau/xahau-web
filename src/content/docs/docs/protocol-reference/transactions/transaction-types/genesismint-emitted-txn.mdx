@@ -55,3 +55,9 @@ Besides errors that can occur for all transactions, the GenesisMint transaction 
 | -------------- | ------------------------------------------------------------------------------------------ |
 | `temDISABLED`  | Occurs if the "Hooks" or "XahauGenesis" amendments are not enabled.                        |
 | `temMALFORMED` | Occurs if the transaction is malformed, such as missing required fields or invalid values. |
+
+### Validator Accounts
+
+_(Added by the [Export amendment][].)_
+
+With the Export amendment, applying a GenesisMint also creates an account for each validator in the `ActiveValidators` of the [UNLReport](/docs/protocol-reference/ledger-data/ledger-objects-types/unl-report) that has none, funded with 100 XAH (100,000,000 drops), so that the validator's [export keys](/docs/features/network-features/export#export-keys) have an account to be recorded on. The UNLReport changes only on flag ledgers, so in practice this happens in the first GenesisMint after a flag ledger.

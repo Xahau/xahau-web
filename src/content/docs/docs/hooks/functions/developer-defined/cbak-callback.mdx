@@ -19,7 +19,7 @@ import { Tabs, TabItem, LinkButton } from '@astrojs/starlight/components';
 _(Added by the [Export amendment][].)_
 
 * A Hook that calls [`xport()`](/docs/hooks/functions/export/xport) receives one `cbak` call per export, when the result is known.
-* `otxn_id()` returns the id of the `Export` transaction that `xport()` wrote to its `write_ptr`. `otxn_id(1)` returns the id of the transaction that brought the news (for example an `Import` or an `ExportFinal`).
+* `otxn_id()` returns the id of the `Export` transaction that `xport()` wrote to its `write_ptr`. With `flags` of `1`, `otxn_id()` returns the id of the transaction that brought the news (for example an `Import` or an `ExportFinal`).
 * `what` is `2` if the export itself came back from the other network, or `1` if it did not: the `Export` transaction failed to apply, the export closed below quorum, it expired, or something else used its ticket. `0` is not passed for an export. `2` does not mean the export succeeded there: an export with a `tec` result also comes back, so read the result from the metadata `xpop_slot()` provides.
 * [`xpop_slot()`](/docs/hooks/functions/slot/xpop_slot) can be used only when the transaction that brought the news is an `Import`, which is the case for `what` of `2`. It then returns the exported transaction and its metadata as proven by the other network.
 * An export that applies and closes at quorum causes no call. The Hook is called only with the final result.

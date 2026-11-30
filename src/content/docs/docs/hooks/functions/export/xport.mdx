@@ -16,7 +16,7 @@ See [Export](/docs/features/network-features/export).
 ### Behaviour
 
 * Reads a complete serialized transaction for another network from `read_ptr`/`read_len`, wraps it in an [`Export`](/docs/protocol-reference/transactions/transaction-types/export) transaction and emits that transaction, as [`emit()`](/docs/hooks/functions/emitted-transaction/emit) would.
-* `xport()` fills nothing in. The transaction that is signed is the one the Hook passes, apart from the two things the ledger sets when the `Export` applies: the ticket (below), and the entries of a `SignerListSet` passed without `SignerEntries`, which the ledger builds from the UNL's current export keys. Use [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) to complete a transaction first.
+* `xport()` fills nothing in. The transaction that is signed is the one the Hook passes, apart from what the ledger sets when the `Export` applies: the ticket and `NetworkID` (both below), and the entries of a `SignerListSet` passed without `SignerEntries`, which the ledger builds from the UNL's current export keys. Use [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) to complete a transaction first.
 * The transaction must be one that both networks read the same way, as listed in the export schema (`NOT_EXPORTABLE` otherwise), and it must be complete (`INVALID_ARGUMENT` otherwise). To be complete it must:
   * have `Account` equal to the Hook account;
   * have an empty `SigningPubKey`, `Sequence` of `0`, and none of `TxnSignature`, `Signers` or `EmitDetails`;
