@@ -30,7 +30,7 @@ An `Export` cannot be submitted by a user. It carries `EmitDetails`, and a node 
   "TransactionType": "Export",
   "Account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
   "Sequence": 0,
-  "Fee": "36",
+  "Fee": "70",
   "FirstLedgerSequence": 21225474,
   "LastLedgerSequence": 21225479,
   "SigningPubKey": "",
@@ -80,11 +80,11 @@ Like every emitted transaction, an `Export` also carries `EmitDetails`, `Account
 * `OperationLimit` is the `NetworkID` of this network, which binds the transaction back to Xahau.
 * The destination is not this network. The destination is the `NetworkID` of the `ExportedTxn`; when absent it is `0` (the XRPL). When exactly one other network is known (one trusted import VL key), `xport_prepare` fills in that network.
 
-`preflight` returns `temBAD_FEE` unless `Fee` is present, in drops, and greater than zero.
+`Fee` is a required field of every transaction, so an `ExportedTxn` without one does not parse (`temMALFORMED`). `preflight` returns `temBAD_FEE` unless the `Fee` is in drops and greater than zero.
 
 The signer list the account holds on the destination network must exist (`tecNO_TARGET` otherwise), and `Fee` must be at least 10 drops times the fee units for the transaction: 1, plus 1 for every signer on that list, plus the extra units the [type table](#exportable-transactions) lists (`tecINSUFF_FEE` otherwise).
 
-`TicketSequence` is normally absent. When it is absent, the ledger assigns the lowest ticket of the account's smallest unused range as the `Export` applies. A Hook may name one itself. It must be a ticket the ledger knows of: unused in the account's pool, or held by an export of the account that is still in flight, which the new export then replaces (`tecNO_ENTRY` otherwise). The last ticket of the pool is reserved for the ledger's own [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto) transactions, and a Hook cannot spend it.
+`TicketSequence` is normally absent. When it is absent, the ledger assigns the lowest ticket of the account's smallest unused range as the `Export` applies. A Hook may name one itself. It must be a ticket the ledger knows of: unused in the account's pool, or held by an export of the account that is still in flight, which the new export then replaces (`tecNO_ENTRY` otherwise). The last ticket of the pool is reserved for the ledger's own [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto) transactions, and a Hook cannot spend it: a pooled ticket, named or assigned, is refused while the pool holds fewer than 2.
 
 When the destination network has an ID of 1024 or below, the ledger removes `NetworkID` from the stored `ExportedTxn`, because those networks do not accept the field.
 
@@ -144,7 +144,7 @@ The Hook is called back through `cbak` when the export returns or fails; see [`x
 | `temDISABLED` | The Export amendment is not enabled. |
 | `temINVALID_FLAG` | `Flags` has a flag other than the universal flags. |
 | `temMALFORMED` | The transaction has no `EmitDetails`, or the `ExportedTxn` fails [the requirements above](#requirements-of-the-exportedtxn). |
-| `temBAD_FEE` | The `ExportedTxn` has no `Fee`, the `Fee` is not in drops, or it is not greater than zero. |
+| `temBAD_FEE` | The `Fee` of the `ExportedTxn` is not in drops, or it is not greater than zero. |
 | `tecNO_TARGET` | The account has no signer list on the destination network. |
 | `tecNO_ENTRY` | The named `TicketSequence` is not usable, or the account has no ticket it may spend. |
 | `tecINSUFF_FEE` | The inner `Fee` is below 10 drops times the fee units of the transaction. A signer list that grew after the Hook prepared the export causes this. |

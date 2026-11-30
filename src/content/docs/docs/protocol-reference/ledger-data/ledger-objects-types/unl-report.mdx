@@ -48,6 +48,7 @@ A `UNLReport` object has the following fields:
 | ----------- | --------- | ------------------- | --------- | ------------------------------------------------------------------------------- |
 | `PublicKey` | String    | VL                  | Yes       | The public key of the imported validator.                                       |
 | `Account`   | String    | Account             | No        | The account associated with the imported validator key. This field is optional. |
+| `RemoteNetworkID` | Number | UInt32         | No        | The network whose validator lists the key signs. Absent means the XRPL (`0`). _(Added by the [Export amendment][].)_ |
 
 ### ActiveValidator Fields
 

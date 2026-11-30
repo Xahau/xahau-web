@@ -33,7 +33,7 @@ The object is not owned by any account, is not in an owner directory, and does n
   "ExportFeeUnit": 10,
   "LedgerSequence": 91234567,
   "TransactionCount": 143,
-  "BurnedDrops": "1820",
+  "BurnedDrops": "71c",
   "SampleFee": 12,
   "ParentCloseTime": 816348759,
   "PreviousTxnID": "5463C6E08862A1FAE5EDAC12D70ADB16546A1F674930521295BC082494B62924",
@@ -54,7 +54,7 @@ An `ExportFee` object has the following fields:
 | `ExportFeeUnit`     | Number    | UInt32            | Yes       | The drops per signature that `xport_prepare` prices an export by when a Hook sets no `Fee`. |
 | `LedgerSequence`    | Number    | UInt32            | Yes       | The index of the latest ledger proven on the remote network. Exports with a `LastLedgerSequence` expire by this clock. |
 | `TransactionCount`  | Number    | UInt32            | Yes       | The number of transaction leaves the proof counted. A lower bound on the number of transactions in the ledger. A rival proof offered in the same ledger must count more to take its place. |
-| `BurnedDrops`       | String    | UInt64            | Yes       | The drops that the transactions of the proven ledger burned, taken as the difference in total coins between that ledger and its parent. |
+| `BurnedDrops`       | String    | UInt64            | Yes       | The drops that the transactions of the proven ledger burned, taken as the difference in total coins between that ledger and its parent. As a UInt64, it appears in JSON as a hexadecimal string. |
 | `SampleFee`         | Number    | UInt32            | Yes       | The median fee per signature, in drops, among a sample of 8 transactions of the proven ledger chosen by the ledger's own hash. |
 | `ParentCloseTime`   | Number    | UInt32            | Yes       | This network's parent close time, in seconds since the Ripple Epoch, when the record was taken. The next record is spaced from it. |
 | `PreviousTxnID`     | String    | Hash256           | Yes       | The identifying hash of the transaction that most recently modified this object. |

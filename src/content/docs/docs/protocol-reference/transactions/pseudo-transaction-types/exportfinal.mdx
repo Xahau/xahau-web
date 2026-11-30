@@ -58,7 +58,7 @@ Expiring an export:
 
 ### Common Fields
 
-As a pseudo-transaction, `ExportFinal` uses the standard pseudo-transaction values for common fields. `preflight` returns `temMALFORMED` if any of them differ, or if `Flags`, `TxnSignature`, `Signers`, `TicketSequence`, `PreviousTxnID`, `Time` or `JsonTxDelta` is present.
+As a pseudo-transaction, `ExportFinal` uses the standard pseudo-transaction values for common fields. `preflight` returns `temMALFORMED` if any of them differ, if `Flags` is not `0`, or if `TxnSignature`, `Signers`, `TicketSequence`, `PreviousTxnID`, `Time` or `JsonTxDelta` is present.
 
 | Field | Value |
 | ----- | ----- |
@@ -78,20 +78,22 @@ The pseudo-transaction deletes the `ExportedTxn` entry. The result is in the met
 **Below the quorum**, nothing was submitted to the other network, so the export is undone:
 
 * The shadow ticket is deleted, its reserve is released, and it is removed from `Indexes` of the [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry.
-* The ticket returns to the unused tickets of the Exporter entry, if it is below the entry's `ExportTicketNext` watermark, that is, if the ledger saw it created.
+* The ticket returns to the unused tickets of the Exporter entry, if it is below the entry's `ExportTicketNext` watermark, that is, if the ledger saw it created (or if the entry has no `ExportTicketNext`).
 * If the export was the exporter's refill, `ExportTicketPending` is cleared. If it was an automatic `SignerListSet`, `ExportKeysSeq` is cleared, so the engine tries again.
 * If the exporter's signer list on the destination is not one of the UNL's, the account is no longer listed as an exporter, so that the engine stops exporting for it and charging it.
 * If the export was created by a Hook, the Hook gets `cbak` with `what` set to `1`. The signatures stay public, so until the `LastLedgerSequence` of the transaction passes, somebody else could still submit it.
 
 ### Expiring an export
 
-The engine examines each exporter once every 16 ledgers and inserts this form for each of its exports in flight that has expired, at most 16 per exporter in one ledger. An export has expired when all of the following hold:
+The engine examines each listed exporter once every 16 ledgers and inserts this form for each of its exports in flight that has expired, at most 16 per exporter in one ledger. An export has expired when all of the following hold:
 
 * The export has a `LastLedgerSequence`, and the ledger that [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest) last proved for its network is at least 32 ledgers past it.
 * Its result was not imported in that time. Importing it would have deleted the shadow ticket.
 * Its own signing window has closed: the current ledger is more than 8 ledgers past the last change of the shadow ticket.
 
 The pseudo-transaction deletes the shadow ticket, releases its reserve, and removes it from `Indexes` of the Exporter entry. If the export was created by a Hook, the Hook gets `cbak` with `what` set to `1`. The ticket does not return to the pool: the export was signed and sent, and a missing import does not prove that the other network still holds the ticket unused.
+
+Only listed exporters are examined, so the exports of an account whose `Exporter` entry is not listed (for example after it cleared `asfExporter`) do not expire while it stays unlisted.
 
 `Owner`, `LedgerSequence` and `TransactionHash` must match the shadow ticket: its `Account`, its `LastLedgerSequence` and its `TransactionHash`.
 

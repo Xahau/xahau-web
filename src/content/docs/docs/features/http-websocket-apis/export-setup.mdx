@@ -70,10 +70,10 @@ The command line form takes no `network_id` or `as_of`; use the JSON-RPC form fo
 | Field          | JSON Type        | Required? | Description |
 | -------------- | ---------------- | --------- | ----------- |
 | `account`      | String           | No        | Classic address of the account to set up. It is filled into `tx_json.Account`; if omitted, `tx_json` has no `Account` and the caller supplies it. |
-| `network_id`   | Number           | No        | The network the list is for (non-negative integer). Default: the network of the only import VL key trusted here, if exactly one is trusted; otherwise `0`, the XRPL. This is the same default an export uses when a hook names no network (see `default_network_id` in [export_info](/docs/features/http-websocket-apis/export-info)). |
+| `network_id`   | Number           | No        | The network the list is for (non-negative integer). Default: the network of the only import VL key trusted here, if exactly one is trusted; otherwise `0`, the XRPL. This is the `NetworkID` that [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) fills in when a hook names no network (see `default_network_id` in [export_info](/docs/features/http-websocket-apis/export-info)). |
 | `quorum`       | Number           | No        | The list's `SignerQuorum`. Default: 80% of the number of signers, rounded up. Must be at least 1 and at most the number of signers. |
 | `as_of`        | Number           | No        | Seconds since the Ripple Epoch (non-negative integer). Use each validator's newest export key recorded at or before this time. Default: the current keys. |
-| `ledger_hash`  | String           | No        | A 20-byte hex string for the ledger version to use. |
+| `ledger_hash`  | String           | No        | A 32-byte hex string for the ledger version to use. |
 | `ledger_index` | String or Number | No        | The ledger index of the ledger to use, or a shortcut string such as `validated`, `closed` or `current`. Default `current`. |
 
 ### Response Format

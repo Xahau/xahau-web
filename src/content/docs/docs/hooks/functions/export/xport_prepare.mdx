@@ -17,7 +17,7 @@ See [Export](/docs/features/network-features/export).
 
 * Reads a partial serialized transaction for another network from `read_ptr`/`read_len`, completes it, and writes the result to `write_ptr`. The result can be changed by the Hook and passed to [`xport()`](/docs/hooks/functions/export/xport).
 * Each field below is filled in only if the Hook left it out. A field the Hook set is kept.
-  * `NetworkID`: set to the network of the trusted import validator list when exactly one such network is known to the ledger. Otherwise left out, which means the XRPL.
+  * `NetworkID`: when exactly one import VL key is trusted (in `[import_vl_keys]` or the UNLReport), set to that key's network. Otherwise, including when two keys are trusted for the same network, left out, which means the XRPL.
   * `Account`: the Hook account.
   * `SigningPubKey`: empty.
   * `Sequence`: `0`.
@@ -48,7 +48,7 @@ uint8_t tx[256];
 int64_t tx_len = /* size of tx */;
 
 uint8_t prepared[512];
-int64_t prepared_len = xport_prepare(SBUF(prepared), tx, tx_len);
+int64_t prepared_len = xport_prepare(SBUF(prepared), (uint32_t)tx, tx_len);
 if (prepared_len == DOESNT_EXIST)
     rollback(SBUF("No signer list on the destination network"), prepared_len);
 if (prepared_len < 0)

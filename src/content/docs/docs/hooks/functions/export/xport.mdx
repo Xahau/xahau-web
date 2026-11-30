@@ -21,10 +21,11 @@ See [Export](/docs/features/network-features/export).
   * have `Account` equal to the Hook account;
   * have an empty `SigningPubKey`, `Sequence` of `0`, and none of `TxnSignature`, `Signers` or `EmitDetails`;
   * have `OperationLimit` equal to the `NetworkID` of the network the Hook runs on;
-  * have a `NetworkID` (the destination) that is not the network the Hook runs on;
+  * have a destination (its `NetworkID`, or the XRPL, `0`, if absent) that is not the network the Hook runs on;
   * have a `Fee` that is a positive amount of XRP drops.
 * The destination network is the `NetworkID` of the exported transaction. If the field is absent, the destination is the XRPL (`0`). The field is kept until the `Export` transaction applies, which records the destination and removes the field again for network IDs of `1024` and below.
-* The transaction is assigned a `TicketSequence` from the Hook account's ticket pool on the destination network when the `Export` transaction applies, one ledger after the Hook runs. A Hook may instead set `TicketSequence` itself. The ticket must be one the ledger knows of on that network: a ticket in the pool, or one held by an export of the same account that is still in flight, which the new export replaces.
+* The transaction is assigned a `TicketSequence` from the Hook account's ticket pool on the destination network when the `Export` transaction applies, one ledger after the Hook runs. A Hook may instead set `TicketSequence` itself. The ticket must be one the ledger knows of on that network: a ticket in the pool, or one held by an export of the same account that is still in flight, which the new export replaces. The replaced export is called back only if it later closes below quorum; otherwise the ticket's callback is the new export's.
+* Each export in flight holds a [`ShadowTicket`](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) in the Hook account's owner directory, so the account needs one more owner reserve per export. Without it the `Export` fails with `tecINSUFFICIENT_RESERVE` and the Hook is called back with `what == 1`.
 * `xport()` tells the Hook now if there is no ticket it may use (`NO_TICKET`). The pool's last ticket is reserved for the ledger's own use, so the pool must hold at least two tickets. If the account has no [`Exporter`](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry for the destination and the Hook names a ticket, this check is skipped and the export is refused later, when it applies, for want of a signer list.
 * The call consumes one emission: `etxn_reserve()` must have been called with a count that covers it, and `HookCanEmit` must allow the `Export` transaction type.
 * The result is reported to the Hook's [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback) function once per export. The id written to `write_ptr` is the value `otxn_id()` returns there.
@@ -52,12 +53,12 @@ uint8_t tx[256];
 int64_t tx_len = /* size of tx */;
 
 uint8_t prepared[512];
-int64_t prepared_len = xport_prepare(SBUF(prepared), tx, tx_len);
+int64_t prepared_len = xport_prepare(SBUF(prepared), (uint32_t)tx, tx_len);
 if (prepared_len < 0)
     rollback(SBUF("Export prepare failed"), prepared_len);
 
 uint8_t export_id[32];
-int64_t r = xport(SBUF(export_id), prepared, prepared_len);
+int64_t r = xport(SBUF(export_id), (uint32_t)prepared, prepared_len);
 if (r == NO_TICKET)
     rollback(SBUF("No export ticket available"), r);
 if (r != 32)

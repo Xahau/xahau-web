@@ -17,8 +17,8 @@ See [Export](/docs/features/network-features/export).
 
 * Returns the number of unused tickets in the Hook account's ticket pool on the network `network_id`, read from the account's [`Exporter`](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry for that network.
 * `network_id` is the `NetworkID` of the other network. `0` is the XRPL.
-* Each export uses one ticket. The last ticket in the pool is reserved for the ledger's own use, so a Hook can export only while the pool holds at least two (see [`xport()`](/docs/hooks/functions/export/xport)).
-* The ledger keeps the pool filled. A Hook does not create tickets.
+* Each export uses one ticket. The last ticket in the pool is reserved for the ledger's own use, so a Hook can take a ticket from the pool only while it holds at least two (see [`xport()`](/docs/hooks/functions/export/xport)).
+* The ledger keeps the pool filled, so a Hook need not create tickets.
 * Use [`xport_ticket()`](/docs/hooks/functions/export/xport_ticket) to read an individual ticket.
 
 ### Definition

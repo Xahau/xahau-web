@@ -17,7 +17,7 @@ See [Export](/docs/features/network-features/export).
 
 * Reads the [`ExportFee`](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee) entry for the network `network_id`, which records the fees seen in the ledger last proven for that network, and returns the value selected by `what`.
 * `network_id` is the `NetworkID` of the other network. `0` is the XRPL. It is not validated against the networks the ledger knows: a network with no `ExportFee` entry behaves as one for which no ledger has been proven.
-* `UNIT` and `MEDIAN` are in drops per signature: the fee a transaction on that network pays divided by one plus the number of signers it carries (the reference fee is `10`). `MEDIAN` is the median of that over transactions sampled from the last proven ledger. `UNIT` starts as the first median recorded and folds each newer median in by eighths, never below the reference fee of `10`.
+* `UNIT` and `MEDIAN` are in drops per signature: the fee a transaction on that network pays divided by one plus the number of signers it carries (the reference fee is `10`). `MEDIAN` is the median of that over transactions sampled from the last proven ledger. `UNIT` starts as the first median recorded. Each newer proof folds the previously recorded median into it by eighths, never below the reference fee of `10`, so `UNIT` trails `MEDIAN` by one sample.
 * `what` is one of:
 
 | `what` | Macro              | Returns |

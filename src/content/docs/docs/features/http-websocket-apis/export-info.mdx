@@ -59,7 +59,7 @@ xahaud export_info rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF
 | `account`      | String               | No        | Classic address. Return only this account's records, one per network, each with its signers and every export it has in flight. When set, `limit` and `marker` are ignored. |
 | `limit`        | Number               | No        | Maximum number of listed exporters to return in `exporters`. Default 50; values above 400 are reduced to 400. Must be a positive integer. |
 | `marker`       | String               | No        | Hex ledger index. Continue the `exporters` list after the exporter with this index. Use the `marker` of the previous response. |
-| `ledger_hash`  | String               | No        | A 20-byte hex string for the ledger version to use. |
+| `ledger_hash`  | String               | No        | A 32-byte hex string for the ledger version to use. |
 | `ledger_index` | String or Number     | No        | The ledger index of the ledger to use, or a shortcut string such as `validated`, `closed` or `current`. Default `current`. |
 
 The ledger selectors are the usual ones; see the [request formatting guide](/docs/features/http-websocket-apis/request-formatting-guide).
@@ -213,7 +213,7 @@ Fields present in every successful response:
 | -------------------- | --------- | ----------- |
 | `enabled`            | Boolean   | Whether the Export amendment is enabled in this ledger. |
 | `network_id`         | Number    | This server's own network ID. |
-| `default_network_id` | Number    | The network an export goes to when a hook names none, and the default `network_id` of [export_setup](/docs/features/http-websocket-apis/export-setup). It is the network of the only import VL key trusted by this server or voted into the UNLReport; with no key or more than one it is `0`, the XRPL. |
+| `default_network_id` | Number    | The network [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) fills in when a hook's transaction names none (a transaction passed to `xport()` without `NetworkID` goes to the XRPL), and the default `network_id` of [export_setup](/docs/features/http-websocket-apis/export-setup). It is the network of the only import VL key trusted by this server or voted into the UNLReport; with no key or more than one it is `0`, the XRPL. |
 
 Fields present when `account` is not given:
 
@@ -320,7 +320,7 @@ An [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter
 | `signer_list`          | Object    | _(If a signer list is recorded.)_ The signer list the account set on that network. |
 | `signer_list.quorum`   | Number    | The list's `SignerQuorum`. |
 | `signer_list.signers`  | Number    | The number of entries in the list. |
-| `signer_list.ours`     | Boolean   | Whether the list names export keys of the current UNL, so the ledger can sign for the account. |
+| `signer_list.ours`     | Boolean   | Whether the list names an export key (current or older, as long as it is still recorded) of a validator in the UNLReport, so the ledger can sign for the account. |
 | `signer_list.ledger_index` | Number | The ledger of that network the list was proven at. |
 | `signer_list.accounts` | Array     | _(Only with `account`.)_ The addresses of the list's signers. |
 | `keys_seq`             | Number    | _(If set.)_ The `ExportKeysSeq` the signer list was built for. |

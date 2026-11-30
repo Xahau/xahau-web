@@ -67,7 +67,7 @@ The engine examines each exporter once every 16 ledgers, in a slot that depends 
 
 ### Common Fields
 
-As a pseudo-transaction, `ExportAuto` uses the standard pseudo-transaction values for common fields. `preflight` returns `temMALFORMED` if any of them differ, or if `Flags`, `TxnSignature`, `Signers`, `TicketSequence`, `PreviousTxnID`, `Time` or `JsonTxDelta` is present.
+As a pseudo-transaction, `ExportAuto` uses the standard pseudo-transaction values for common fields. `preflight` returns `temMALFORMED` if any of them differ, if `Flags` is not `0`, or if `TxnSignature`, `Signers`, `TicketSequence`, `PreviousTxnID`, `Time` or `JsonTxDelta` is present.
 
 | Field | Value |
 | ----- | ----- |
