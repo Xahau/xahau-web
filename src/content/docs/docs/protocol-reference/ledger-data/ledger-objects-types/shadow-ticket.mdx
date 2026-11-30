@@ -1,0 +1,98 @@
+---
+title: ShadowTicket
+description: A ledger entry that tracks a ticket on another network that an in-flight export uses, so the export can be imported back once.
+---
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+A `ShadowTicket` object stands for one ticket of an account on another network that an export is using. It lets the proof (XPOP) of whatever uses that ticket there be imported exactly once, which consumes the shadow ticket. Only an export creates one. It is not Hook state, because a Hook could forge that.
+
+Once the export has been signed at quorum, the shadow ticket also holds the signed transaction for relays to send.
+
+See [Export](/docs/features/network-features/export) for the overall design.
+
+### Lifecycle
+
+* **Creation.** Applying an [Export](/docs/protocol-reference/transactions/transaction-types/export) transaction or an [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto) pseudo-transaction creates the shadow ticket for the ticket the export uses. Creation fails with `tecINSUFFICIENT_RESERVE` if the account cannot meet the higher owner reserve and with `tecDIR_FULL` if its owner directory is full. If a shadow ticket already exists for the ticket, a new export on the same ticket takes it over: `TransactionHash`, `EmitHookHash`, `LastLedgerSequence` and `ExportTxnID` are replaced and `RemoteTxnID` and `ExportedTxn` are removed. This is how an export that is stuck is replaced.
+* **Signed.** When [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal) closes the pending [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) at quorum, and the shadow ticket still names that export, the shadow ticket takes the signed transaction in `ExportedTxn` and its ID there in `RemoteTxnID`.
+* **Deletion.** The shadow ticket is deleted when:
+  * an [Import](/docs/protocol-reference/transactions/transaction-types/import) of a proof of a transaction that used the ticket is applied (the Hook, if any, is called back: `what` 2 if it is the export itself, `what` 1 otherwise);
+  * ExportFinal closes the export below quorum (the ticket returns to the pool);
+  * an expiry ExportFinal runs after the network has proven a ledger 32 past `LastLedgerSequence` without the result coming back (the ticket is not returned to the pool).
+
+A ticket is never both pooled in the [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) and shadowed.
+
+### Example JSON
+
+```json
+{
+  "LedgerEntryType": "ShadowTicket",
+  "Flags": 0,
+  "Account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+  "RemoteNetworkID": 0,
+  "TicketSequence": 60,
+  "TransactionHash": "9C3B0E5A7D1F4826B0A93E5C7D2F1846A0B3C5E7D9F1A2B4C6D8E0F1A3B5C7D9",
+  "EmitHookHash": "A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90",
+  "LastLedgerSequence": 91234800,
+  "ExportTxnID": "5463C6E08862A1FAE5EDAC12D70ADB16546A1F674930521295BC082494B62924",
+  "OwnerNode": "0000000000000000",
+  "PreviousTxnID": "E1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90",
+  "PreviousTxnLgrSeq": 6,
+  "index": "C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3"
+}
+```
+
+### Fields
+
+A `ShadowTicket` object has the following fields:
+
+| Field                | JSON Type | [Internal Type][] | Required? | Description |
+| -------------------- | --------- | ----------------- | --------- | ----------- |
+| `LedgerEntryType`    | String    | UInt16            | Yes       | The value `0x0059`, mapped to the string `ShadowTicket`, indicates that this object is a ShadowTicket object. |
+| `Flags`              | Number    | UInt32            | Yes       | A bit-map of boolean flags. No flags are defined for the `ShadowTicket` object type, so this value is always `0`. |
+| `Account`            | String    | AccountID         | Yes       | The exporting account that owns this object. |
+| `RemoteNetworkID`    | Number    | UInt32            | Yes       | The Network ID of the network the ticket is on. `0` is the XRP Ledger. |
+| `TicketSequence`     | Number    | UInt32            | Yes       | The ticket number on the remote network. |
+| `TransactionHash`    | String    | Hash256           | Yes       | The ID the export has on the remote network without its signatures. It tells the export apart from anything else that used the ticket there. |
+| `EmitHookHash`       | String    | Hash256           | No        | The hash of the Hook to call back (the `cbak` function) when the export returns or fails. |
+| `LastLedgerSequence` | Number    | UInt32            | No        | The export's own `LastLedgerSequence` on the remote network, after which it is expired. Absent for exports that cannot expire, such as the ledger's own. |
+| `ExportTxnID`        | String    | Hash256           | No        | The ID of the Export transaction that created or last took over this object. It is the `otxn_id` that the Hook sees in its callback. |
+| `RemoteTxnID`        | String    | Hash256           | No        | The ID of the signed transaction on the remote network. Set once the export is signed at quorum. |
+| `ExportedTxn`        | Object    | Object            | No        | The signed transaction, kept for relays to send. Set once the export is signed at quorum. |
+| `OwnerNode`          | String    | UInt64            | Yes       | A hint indicating which page of the owner directory links to this object, in case the directory consists of multiple pages. |
+| `PreviousTxnID`      | String    | Hash256           | Yes       | The identifying hash of the transaction that most recently modified this object. |
+| `PreviousTxnLgrSeq`  | Number    | UInt32            | Yes       | The [index of the ledger][ledger index] that contains the transaction that most recently modified this object. |
+
+### ShadowTicket ID Format
+
+The ID of a `ShadowTicket` object is the [SHA-512Half][] of the following values, concatenated in order:
+
+* The ShadowTicket space key (`0x0059`)
+* The AccountID of the `Account`
+* The `RemoteNetworkID`, as a 4-byte big-endian integer
+* The `TicketSequence`, as a 4-byte big-endian integer
+
+### Reserve and Account Deletion
+
+A `ShadowTicket` is in the owner directory of `Account` and counts as one object toward the account's owner reserve. An account with a `ShadowTicket` cannot be deleted with [AccountDelete](/docs/protocol-reference/transactions/transaction-types/accountdelete), because the object is not one of the types that AccountDelete removes.
+
+An account may have at most 256 exports in flight on one network, which is the size limit of `Indexes` in its Exporter object.
+
+### Fetching with ledger_entry
+
+Use the `shadow_ticket` field of the `ledger_entry` method, either as the object ID or by fields:
+
+```json
+{
+  "command": "ledger_entry",
+  "shadow_ticket": {
+    "account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+    "network_id": 0,
+    "ticket_seq": 60
+  },
+  "ledger_index": "validated"
+}
+```

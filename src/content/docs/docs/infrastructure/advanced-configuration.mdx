@@ -110,6 +110,96 @@ Controls the [hook_validate](/docs/features/http-websocket-apis/hook-validate) R
 
 Running the guard checker and VM validation is CPU-intensive. Consider the cost before enabling it on a public-facing node.
 
+## Export Keys (`[export_key_file]`)
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+A validator signs the transactions that hooks [export](/docs/features/network-features/export) to other networks with export keys, which are separate from its validation keys. The validator generates the keys itself (random ed25519 keys), nominates the newest one in its flag ledger validations, and the UNL records it on the validator's account. `[export_key_file]` sets where the secrets are kept. Only servers configured as validators use it.
+
+```
+[export_key_file]
+/var/lib/xahaud/export_keys.txt
+```
+
+* **Default location:** `export_keys.txt` in the directory of the config file, next to the validator token. It is deliberately not in `[database_path]`, which is routinely wiped to resync. If no path is set and the server has no config directory, it logs a warning and the keys are not persisted.
+* **Format:** one 64-character hex secret per line, oldest first. The last line is the key currently nominated. The server writes the file as a new owner-only (`0600`) file and renames it into place.
+* **Rotation:** the server generates a new key when it has none, when a new rotation epoch begins (every 90 days), or when the ledger lists a newer key than its own. A new key never replaces an old one: the server keeps each key for as long as its account lists it on ledger (at most 16 keys; at most 2 recorded per epoch), because exporters whose signer lists name an old key still need it to sign. It drops keys that the ledger no longer lists. A new key is written to the file before it is nominated.
+* **Startup:** if a line of the file is malformed the server refuses to start rather than silently rotating. Restore the file from backup, or remove it to generate a new key. An empty or missing file is accepted and a new key is generated, with a warning if the file existed but held no keys.
+* **Sensitivity and backup:** the file is as sensitive as the validator token. Back it up. Without it the validator cannot sign for exporters that list its older keys.
+* **Do not share a validator token between servers with separate key files.** Servers that take turns validating with the same token must use the same file, for example by copying or sharing it. Otherwise each replaces the other's current export key, and after the per-epoch limit of recorded keys is reached no further key is recorded for the validator until the next epoch. The server logs a warning when its newest key was superseded by another server's, or when its key was nominated three times without being recorded.
+
+[export_info](/docs/features/http-websocket-apis/export-info) shows each validator's recorded export keys and how they are turning over.
+
+## Export Relays (`[export_relay]`)
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+A relay carries exports from this network to another XRPL-protocol network, and carries what exporter accounts do there back as [Import](/docs/protocol-reference/transactions/transaction-types/import) transactions. There is one section per network: `[export_relay]` and any number of `[export_relay_<name>]`, where `<name>` is any suffix. Relays are not started in standalone mode, and a section with no peer lines does nothing.
+
+Each peer line has the form `host [port [node_public_key]]`, one peer of that network per line. The port defaults to `51235`. To pin the peer by node public key you must also give the port. Other lines are `key=value` options:
+
+| Key | Default | Meaning |
+| --- | ------- | ------- |
+| `network_id` | `0` | The network ID of the network the peers belong to. `0` is the XRPL. |
+| `vl_url` | none | An `https` URL to fetch the network's validator list from, in addition to lists relayed by the peer. |
+| `ingest_every` | `60` | Seconds between ledger proofs sent to this network's [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest) records. `0` disables them. Values from 1 to 59 are raised to 60, the least the ledger accepts. |
+| `max_ledgers` | `0` | The most ledgers of the other network held in memory at once; the oldest is dropped first. `0` means no limit. |
+| `max_ledger_bytes` | `0` | The most transaction-tree bytes held per ledger. A ledger over the limit is skipped, so nothing in it is relayed. `0` means no limit. |
+
+A malformed `node_public_key` stops the server at startup.
+
+```
+[export_relay]
+xrpl-hub.example.com 51235 n9KorY8QtTdRx7TVDpwnG9NvyxsDwHUKUEeDLY3AkiGncVaSXZi9
+vl_url=https://vl.ripple.com
+ingest_every=60
+max_ledgers=64
+max_ledger_bytes=33554432
+
+[export_relay_testnet]
+network_id=1
+testnet-hub.example.com 51235 n9LAfCgAnoKn2r2Ym5Pw2q1J2kaV8aRYq7FXyDE6cCcr7fc4SeY6
+```
+
+**Outbound.** On each validated ledger the relay sends exports bound for its network whose UNL signatures reach the exporter's quorum, and resends them while the ledger still waits for them.
+
+**Inbound.** The relay learns the other network's UNL from validator lists signed by an `[import_vl_keys]` key (or a key voted into the UNLReport) for that network, relayed by the peer or fetched from `vl_url`. When a ledger there has validations from 80% of that UNL, the relay fetches its header and whole transaction tree. Each transaction of an exporter account that returns an export, makes tickets or sets its signer list is submitted here as an XPOP Import, free of charge. The relay keeps ledgers for 32 sequences below the highest validated one, and drops a ledger's tree nodes once it is done with that ledger.
+
+**Proofs.** Once the ledger last proven for the network has stood for `ingest_every` seconds of this network's clock (the parent close time of the Xahau ledger), the relay also sends a ledger's header, UNL, validations and transaction tree as an [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest) transaction. It sets the fee exports default to, and it is the ledger's clock for the other network: an export that has not come back once a ledger 32 or more past its `LastLedgerSequence` is proven is closed as failed. Several relays add only one proof per `ingest_every` between them.
+
+**Trust.** The peer is trusted for nothing. Validations are checked against the UNL, headers against their hash, and the transaction tree against the header. A relay needs no account, seed or signature and costs nothing to run.
+
+* The relay fetches the whole transaction tree of every ledger that reaches validation quorum, a steady load on the peer. Point it at a hub you run or have an arrangement with, never at a public server. Set `max_ledgers` and `max_ledger_bytes` if the peer is not a hub you control.
+* Peer TLS is self-signed. Give the hub's node public key (the `pubkey_node` of its `server_info`) to pin the connection to it; an unpinned connection can be taken over by anyone on the path.
+
+## Import VL Keys Network ID (`[import_vl_keys]`)
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+The `[import_vl_keys]` section of the validators file lists the public keys of validator list publishers trusted for [Import](/docs/protocol-reference/transactions/transaction-types/import). A line may now carry an optional network ID after the hex key, naming the network whose validator lists the key signs:
+
+```
+[import_vl_keys]
+ED45D1840EE724BE327ABE9146503D5848EFD5F38B6D5FEDE71E80ACCE5E6E738B
+ED42AEC58B701EEBB77356FFFEC26F83C1F0407263530F068C7C73D392C7E06FD1 1
+```
+
+* A key without a network ID is trusted for the XRPL (network `0`).
+* The network ID also decides which network a key's lists govern for [export relays](#export-relays-export_relay) and for the network an export is for.
+* **Default network.** When a hook passes a transaction without `NetworkID` to [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare), and for [export_setup](/docs/features/http-websocket-apis/export-setup) without `network_id`, the network is that of the only import VL key trusted here (configured or voted into the UNLReport). With no key, or with more than one, it is `0`. A transaction passed to `xport()` without `NetworkID` always goes to the XRPL. [export_info](/docs/features/http-websocket-apis/export-info) reports it as `default_network_id`.
+
 ## Serving PWA Apps (`pwa` ports)
 
 Ports with `protocol = pwa`, and the `[pwa_allowlist]` and `[pwa_blocklist]` sections, are covered in [Serving PWA Apps](/docs/infrastructure/serving-pwa-apps).

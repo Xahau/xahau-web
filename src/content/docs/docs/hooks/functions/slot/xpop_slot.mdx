@@ -8,6 +8,7 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 * Locate the xpop blob on the `Import` transaction
 * Emplace the located tx and meta objects into the slots specified
+* _(Added by the [Export amendment][].)_ In a [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback) call for an export, the originating transaction is the `Import` that brought the news. When `what` is `2` it carries the exported transaction as proven by the other network, and `xpop_slot()` returns it. When `what` is `1` because something else used the export's ticket, the `Import` carries that other transaction instead. When the export failed to apply, closed below quorum or expired, the originating transaction is not an `Import` and the call returns `PREREQUISITE_NOT_MET`.
 
 ### Definition
 

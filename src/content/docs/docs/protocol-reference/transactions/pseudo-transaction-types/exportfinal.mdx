@@ -1,0 +1,117 @@
+---
+title: ExportFinal
+description: >-
+  The ExportFinal pseudo-transaction closes the signing window of an export, or
+  expires an export that was signed and sent but never came back.
+---
+\[[Source](https://github.com/Xahau/xahaud/blob/export_v2/src/xrpld/app/tx/detail/Export.cpp)]
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+The `ExportFinal` pseudo-transaction is inserted into the ledger by the Export engine, when it builds the open ledger. It has two forms. Without `LedgerIndex` it closes the signing window of a pending export. With `LedgerIndex` it expires an export that was signed and sent but never came back.
+
+### Example
+
+Closing a signing window:
+
+```json
+{
+  "TransactionType": "ExportFinal",
+  "Account": "rrrrrrrrrrrrrrrrrrrrrhoLvTp",
+  "Fee": "0",
+  "Sequence": 0,
+  "SigningPubKey": "",
+  "Owner": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+  "LedgerSequence": 21225474,
+  "TransactionHash": "3F7B2C9D1E4A5B6C8D0E1F2A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E"
+}
+```
+
+Expiring an export:
+
+```json
+{
+  "TransactionType": "ExportFinal",
+  "Account": "rrrrrrrrrrrrrrrrrrrrrhoLvTp",
+  "Fee": "0",
+  "Sequence": 0,
+  "SigningPubKey": "",
+  "Owner": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+  "LedgerSequence": 4300256,
+  "TransactionHash": "3F7B2C9D1E4A5B6C8D0E1F2A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E",
+  "LedgerIndex": "B2C4D6E8F0A1B3C5D7E9F1A2B4C6D8E0F2A3B5C7D9E1F3A4B6C8D0E2F4A5B7C9"
+}
+```
+
+### Fields
+
+| Field | JSON Type | \[Internal Type]\[] | Required? | Description |
+| ----- | --------- | ------------------- | --------- | ----------- |
+| `Owner` | String | AccountID | Yes | The exporting account. |
+| `LedgerSequence` | Number | UInt32 | Yes | In the window-close form, the sequence of the ledger in which the export was created. In the expiry form, the `LastLedgerSequence` of the exported transaction on the other network. |
+| `TransactionHash` | String | Hash256 | Yes | The ID of the exported transaction without signatures (the unsigned ID). |
+| `LedgerIndex` | String | Hash256 | No | Present only in the expiry form: the ledger index of the [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) of the export. |
+
+### Common Fields
+
+As a pseudo-transaction, `ExportFinal` uses the standard pseudo-transaction values for common fields. `preflight` returns `temMALFORMED` if any of them differ, if `Flags` is not `0`, or if `TxnSignature`, `Signers`, `TicketSequence`, `PreviousTxnID`, `Time` or `JsonTxDelta` is present.
+
+| Field | Value |
+| ----- | ----- |
+| `Account` | `rrrrrrrrrrrrrrrrrrrrrhoLvTp` (`ACCOUNT_ZERO`) |
+| `Fee` | `0` |
+| `Sequence` | `0` |
+| `SigningPubKey` | `""` (empty string) |
+
+### Closing the signing window
+
+The engine inserts this form for each [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry once the ledger is 4 or more ledgers past the ledger in which the entry was created. The entry is identified by `LedgerSequence` and `TransactionHash`, and `Owner` must be its owner.
+
+The pseudo-transaction deletes the `ExportedTxn` entry. The result is in the metadata: the `DeletedNode` for the entry has the `ExportedTxn`, with the signatures that were collected, in its `FinalFields`. The weight of the collected signatures decides what else happens.
+
+**At or above the quorum**, the shadow ticket of the export (if it still names this export) takes the signed transaction (`ExportedTxn`) and its ID on the other network (`RemoteTxnID`). Relays send it from there. When the result returns, [Import](/docs/protocol-reference/transactions/transaction-types/import) consumes the shadow ticket.
+
+**Below the quorum**, nothing was submitted to the other network, so the export is undone:
+
+* The shadow ticket is deleted, its reserve is released, and it is removed from `Indexes` of the [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry.
+* The ticket returns to the unused tickets of the Exporter entry, if it is below the entry's `ExportTicketNext` watermark, that is, if the ledger saw it created (or if the entry has no `ExportTicketNext`).
+* If the export was the exporter's refill, `ExportTicketPending` is cleared. If it was an automatic `SignerListSet`, `ExportKeysSeq` is cleared, so the engine tries again.
+* If the exporter's signer list on the destination is not one of the UNL's, the account is no longer listed as an exporter, so that the engine stops exporting for it and charging it.
+* If the export was created by a Hook, the Hook gets `cbak` with `what` set to `1`. The signatures stay public, so until the `LastLedgerSequence` of the transaction passes, somebody else could still submit it.
+
+### Expiring an export
+
+The engine examines each listed exporter once every 16 ledgers and inserts this form for each of its exports in flight that has expired, at most 16 per exporter in one ledger. An export has expired when all of the following hold:
+
+* The export has a `LastLedgerSequence`, and the ledger that [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest) last proved for its network is at least 32 ledgers past it.
+* Its result was not imported in that time. Importing it would have deleted the shadow ticket.
+* Its own signing window has closed: the current ledger is more than 8 ledgers past the last change of the shadow ticket.
+
+The pseudo-transaction deletes the shadow ticket, releases its reserve, and removes it from `Indexes` of the Exporter entry. If the export was created by a Hook, the Hook gets `cbak` with `what` set to `1`. The ticket does not return to the pool: the export was signed and sent, and a missing import does not prove that the other network still holds the ticket unused.
+
+Only listed exporters are examined, so the exports of an account whose `Exporter` entry is not listed (for example after it cleared `asfExporter`) do not expire while it stays unlisted.
+
+`Owner`, `LedgerSequence` and `TransactionHash` must match the shadow ticket: its `Account`, its `LastLedgerSequence` and its `TransactionHash`.
+
+### Error cases
+
+A pseudo-transaction that cannot apply is not included in the ledger.
+
+| Result | Condition |
+| ------ | --------- |
+| `temDISABLED` | The Export amendment is not enabled. |
+| `temMALFORMED` | The common fields are wrong. |
+| `tefFAILURE` | Window-close form: there is no `ExportedTxn` entry for `LedgerSequence` and `TransactionHash`, or `Owner` is not its owner. Expiry form: the shadow ticket does not exist, or does not match `Owner`, `TransactionHash` and `LedgerSequence`, or the export has not expired. |
+| `tefINTERNAL` | An entry that was read in preclaim cannot be found or updated when the pseudo-transaction applies. |
+
+### Related
+
+* [Export](/docs/protocol-reference/transactions/transaction-types/export): Opens the signing window
+* [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign): A validator's signature
+* [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto): The ledger's own exports
+* [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest): Moves the clock that exports expire by
+* [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn), [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket), [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter): Ledger entries

@@ -23,6 +23,7 @@
 [DeepFreeze amendment]: /docs/features/amendments/#deepfreeze
 [IOUIssuerWeakTSH amendment]: /docs/features/amendments/#iouissuerweaktsh
 [Cron amendment]: /docs/features/amendments/#cron
+[Export amendment]: /docs/features/amendments/#export
 [SetHook Transaction]: /docs/hooks/concepts/sethook-transaction
 [Weak and Strong]: /docs/hooks/concepts/weak-and-strong
 [Emitted Transactions]: /docs/hooks/concepts/emitted-transactions

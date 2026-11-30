@@ -1,0 +1,73 @@
+---
+title: xport_prepare
+description: Completes a transaction for another network so that it can be passed to xport().
+---
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+### Concepts
+
+See [Export](/docs/features/network-features/export).
+
+### Behaviour
+
+* Reads a partial serialized transaction for another network from `read_ptr`/`read_len`, completes it, and writes the result to `write_ptr`. The result can be changed by the Hook and passed to [`xport()`](/docs/hooks/functions/export/xport).
+* Each field below is filled in only if the Hook left it out. A field the Hook set is kept.
+  * `NetworkID`: when exactly one import VL key is trusted (in `[import_vl_keys]` or the UNLReport), set to that key's network. Otherwise, including when two keys are trusted for the same network, left out, which means the XRPL.
+  * `Account`: the Hook account.
+  * `SigningPubKey`: empty.
+  * `Sequence`: `0`.
+  * `OperationLimit`: the `NetworkID` of the network the Hook runs on.
+  * `LastLedgerSequence`: `256` ledgers past the ledger last proven for the destination network. Not set until a ledger has been proven for it (see [`xport_fee()`](/docs/hooks/functions/export/xport_fee)).
+  * `Fee`: the fee unit for the destination network (`xport_fee()` with `what` of `0`) multiplied by the number of reference fees the transaction must pay there: one for the transaction, one for each signer on the account's signer list on that network, and whatever extra that network charges for the transaction type.
+* `TicketSequence` is not set. It is assigned when the `Export` transaction applies, unless the Hook sets it.
+* The result is checked as far as `xport()` checks it first: the transaction type must be known, its required fields present, and the transaction one that both networks read the same way. Whether it is complete as an export is left to `xport()`, because the Hook may still change what it set.
+* Does not require `etxn_reserve()` and emits nothing.
+
+### Definition
+
+```c
+int64_t xport_prepare (
+    uint32_t write_ptr,
+    uint32_t write_len,
+    uint32_t read_ptr,
+    uint32_t read_len
+);
+```
+
+### Example
+
+```c
+// tx holds a partial transaction for the destination network:
+// TransactionType and the fields that type requires.
+uint8_t tx[256];
+int64_t tx_len = /* size of tx */;
+
+uint8_t prepared[512];
+int64_t prepared_len = xport_prepare(SBUF(prepared), (uint32_t)tx, tx_len);
+if (prepared_len == DOESNT_EXIST)
+    rollback(SBUF("No signer list on the destination network"), prepared_len);
+if (prepared_len < 0)
+    rollback(SBUF("Export prepare failed"), prepared_len);
+
+// prepared[0 .. prepared_len) can be passed to xport()
+```
+
+### Parameters
+
+| Name        | Type     | Description                                                                                        |
+| ----------- | -------- | -------------------------------------------------------------------------------------------------- |
+| `write_ptr` | uint32_t | Pointer to a buffer to receive the completed transaction.                                          |
+| `write_len` | uint32_t | Size of the write buffer. Must be at least the size of the completed transaction.                  |
+| `read_ptr`  | uint32_t | Pointer to the partial serialized transaction.                                                     |
+| `read_len`  | uint32_t | Length of the partial transaction.                                                                 |
+
+### Return Code
+
+| Type    | Description |
+| ------- | ----------- |
+| int64_t | <p>On success, the number of bytes written to `write_ptr`.<br /><br />If negative, an error:<br />`OUT_OF_BOUNDS`<br />- The read or write buffer lies outside Hook memory.<br /><br />`DOESNT_EXIST`<br />- The Hook account has no signer list on the destination network, so there is nothing to price the export by and nothing to sign it.<br /><br />`TOO_SMALL`<br />- `write_len` is smaller than the completed transaction. The transaction is not truncated.<br /><br />`INVALID_ARGUMENT`<br />- The blob is not a serialized transaction, or a field required by its type is missing.<br /><br />`NOT_EXPORTABLE`<br />- The transaction type or one of its fields is not allowed by the export schema.</p> |

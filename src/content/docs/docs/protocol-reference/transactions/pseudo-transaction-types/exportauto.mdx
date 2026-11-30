@@ -1,0 +1,113 @@
+---
+title: ExportAuto
+description: >-
+  The ExportAuto pseudo-transaction is inserted by the ledger to export a
+  TicketCreate or SignerListSet for an exporter account, so that the account
+  keeps its tickets and signer list on the other network in step.
+---
+\[[Source](https://github.com/Xahau/xahaud/blob/export_v2/src/xrpld/app/tx/detail/Export.cpp)]
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+The `ExportAuto` pseudo-transaction is inserted into the ledger by the Export engine, when it builds the open ledger, to export a transaction on behalf of an exporter account. An exporter is an account whose signer list on another network is made of the UNL's export keys, so that the UNL can sign for it there. The engine keeps two things about such an account in step: the pool of unused tickets, and the signer list.
+
+An `ExportAuto` creates the same entries as an [Export](/docs/protocol-reference/transactions/transaction-types/export): an [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry that gathers signatures, and a [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) for the ticket it uses. The cost is paid by the exporter account, and the pseudo-transaction itself carries no fee.
+
+### Example
+
+```json
+{
+  "TransactionType": "ExportAuto",
+  "Account": "rrrrrrrrrrrrrrrrrrrrrhoLvTp",
+  "Fee": "0",
+  "Sequence": 0,
+  "SigningPubKey": "",
+  "LedgerSequence": 21225473,
+  "Owner": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+  "ExportedTxn": {
+    "TransactionType": "TicketCreate",
+    "Account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+    "TicketCount": 50,
+    "Sequence": 0,
+    "Fee": "0",
+    "SigningPubKey": "",
+    "OperationLimit": 21337,
+    "NetworkID": 1
+  }
+}
+```
+
+### Fields
+
+| Field | JSON Type | \[Internal Type]\[] | Required? | Description |
+| ----- | --------- | ------------------- | --------- | ----------- |
+| `Owner` | String | AccountID | Yes | The exporter account that the transaction is exported for, and that pays for it. |
+| `LedgerSequence` | Number | UInt32 | Yes | The sequence of the ledger in which the pseudo-transaction is inserted. This distinguishes the pseudo-transaction from other occurrences of the same change. |
+| `ExportedTxn` | Object | STObject | Yes | The transaction for the other network. See below. |
+
+### The ExportedTxn
+
+`ExportedTxn` has `Account` set to `Owner`, `Sequence`, `OperationLimit` set to the `NetworkID` of this network, an empty `SigningPubKey`, and `NetworkID` set to the destination network if that is not the XRPL (0). Its `Fee` is `0` in the pseudo-transaction. A `Fee` of `0` stands for "fill in" here: when the pseudo-transaction applies, the ledger sets it as [`xport_prepare`](/docs/hooks/functions/export/xport_prepare) would, to the fee units of the transaction times the unit recorded for the network (see [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee)), or the reference fee of 10 drops until a ledger has been proven for it. It is not given a `LastLedgerSequence`, so an automatic export is sent again until it lands and cannot expire.
+
+Only these two types are allowed, and `preflight` returns `temMALFORMED` for anything else, or for any `TicketSequence`:
+
+| `TransactionType` | Fields | Created when |
+| ----------------- | ------ | ------------ |
+| `TicketCreate` | `TicketCount` is `50`. `Sequence` is `0` and the transaction uses a ticket from the pool. | The pool holds at least 1 but fewer than 10 unused tickets, and no refill of the exporter is already out. The refill uses one ticket of the pool, which may be the last one. |
+| `TicketCreate` (backstop) | `TicketCount` is `50`. `Sequence` is the exporter's `Sequence` on the other network, as the ledger last saw it, and there is no ticket. | The pool is empty. It is created once for each such `Sequence`. |
+| `SignerListSet` | `SignerQuorum` is `0` and `SignerEntries` is absent. | The export keys of the UNL changed since the account's list was built (`ExportKeysSeq` is behind), the pool holds at least 2 tickets, the list would actually change, and the ledger is one of those picked for this exporter, which come once every 4096 ledgers. |
+
+For a `SignerListSet`, the ledger builds the list as the transaction applies: one entry of weight 1 for each export signer account, and a quorum of 80% of the signers, rounded up. The old signer list signs it, so keys rotate without locking the account out. The pseudo-transaction is not applied while the `UNLReport` of the ledger is being rebuilt (`tecNO_TARGET`), so that the list is not built from the few validators reported so far.
+
+The engine examines each exporter once every 16 ledgers, in a slot that depends on the exporter's entry.
+
+### Common Fields
+
+As a pseudo-transaction, `ExportAuto` uses the standard pseudo-transaction values for common fields. `preflight` returns `temMALFORMED` if any of them differ, if `Flags` is not `0`, or if `TxnSignature`, `Signers`, `TicketSequence`, `PreviousTxnID`, `Time` or `JsonTxDelta` is present.
+
+| Field | Value |
+| ----- | ----- |
+| `Account` | `rrrrrrrrrrrrrrrrrrrrrhoLvTp` (`ACCOUNT_ZERO`) |
+| `Fee` | `0` |
+| `Sequence` | `0` |
+| `SigningPubKey` | `""` (empty string) |
+
+### What applying an ExportAuto does
+
+* Debits the owner's `Balance` by the cost of the export, and destroys that amount. The cost is the base fee times two more than the number of signers on the owner's signer list for the destination.
+* Takes a ticket from the owner's pool, unless the transaction is the backstop, and records the transaction in the same way as an [Export](/docs/protocol-reference/transactions/transaction-types/export): it creates an `ExportedTxn` entry and a `ShadowTicket`, and tracks the shadow ticket in `Indexes` of the [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry. No Hook is called back for it.
+* For a `TicketCreate`, sets `ExportTicketPending` in the `Exporter` entry to the ticket or `Sequence` used, until the result is imported.
+* For a `SignerListSet`, sets `ExportKeysSeq` in the `Exporter` entry to the current `ExportKeysSeq` of the `UNLReport`.
+
+Validators then sign it with [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign) transactions, and [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal) closes the window. Relays send the signed transaction, and the result comes back with an [Import](/docs/protocol-reference/transactions/transaction-types/import) that records the new tickets or signer list.
+
+### Error cases
+
+A pseudo-transaction that cannot apply is not included in the ledger.
+
+| Result | Condition |
+| ------ | --------- |
+| `temDISABLED` | The Export amendment is not enabled. |
+| `temMALFORMED` | The common fields are wrong, or the `ExportedTxn` is not one of the forms above or is not allowed by the export schema. |
+| `tecNO_TARGET` | The owner has no signer list on the destination network, or the export keys of the UNL are not settled or are empty. |
+| `tecNO_PERMISSION` | The owner has no `Exporter` entry for the destination, or it is not listed as an exporter, or the account does not exist. |
+| `tecINSUFFICIENT_FUNDS` | The owner's `Balance` is below the cost of the export. |
+| `tefPAST_SEQ` | A backstop `TicketCreate` whose `Sequence` is not the `ExportSequence` the ledger has recorded. |
+| `tefFAILURE` | A backstop `TicketCreate` while the pool is not empty, or while one for that `Sequence` is already out. |
+| `tecNO_ENTRY` | The owner's pool has no ticket to use. |
+| `tecINSUFFICIENT_RESERVE` | The owner cannot cover the reserve for the shadow ticket. |
+| `tecDIR_FULL` | The owner already has 256 exports in flight on that network, or its owner directory is full. |
+| `tecDUPLICATE` | An export with the same unsigned transaction ID already exists in this ledger. |
+
+### Related
+
+* [Export](/docs/protocol-reference/transactions/transaction-types/export): The export a Hook creates
+* [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign): A validator's signature
+* [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal): Closes the signing window
+* [Import](/docs/protocol-reference/transactions/transaction-types/import): Brings the result back and records tickets and signer list
+* [AccountSet](/docs/protocol-reference/transactions/transaction-types/accountset): `asfExporter` lists or unlists an account as an exporter
+* [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter), [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn), [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket): Ledger entries

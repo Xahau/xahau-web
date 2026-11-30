@@ -2,3 +2,51 @@
 title: UNLReport
 ---
 TBD
+
+### ExportKeyReport
+
+_(Added by the [Export amendment][].)_
+
+A `UNLReport` pseudo-transaction can carry an `ExportKeyReport` field. It reports one validator's export key, which the validator nominated in its flag ledger validation. An export key is an independent ed25519 key that the validator uses to sign exports for other networks; see [Export](/docs/features/network-features/export). Each report is its own `UNLReport`: `ExportKeyReport` cannot be combined with `ActiveValidator` or `ImportVLKey` in one transaction (`temMALFORMED`).
+
+```json
+{
+  "TransactionType": "UNLReport",
+  "Account": "rrrrrrrrrrrrrrrrrrrrrhoLvTp",
+  "Fee": "0",
+  "Sequence": 0,
+  "SigningPubKey": "",
+  "LedgerSequence": 21225472,
+  "ExportKeyReport": {
+    "PublicKey": "ED2677ABFFD1B33AC6FBC3062B71F1E8397C1505E1C42C64D11AD1B28FF73F4734",
+    "ExportKey": "ED5F5AC8B98974A3CA843326D9B88CEBD0560177B973EE0B149F782911AE5C1B7E",
+    "ExportKeyProof": "A3C1F5D2E4B6879A0B1C2D3E4F5061728394A5B6C7D8E9F0A1B2C3D4E5F60718293A4B5C6D7E8F912233445566778899AABBCCDDEEFF00112233445566778899"
+  }
+}
+```
+
+| Field | JSON Type | \[Internal Type]\[] | Required? | Description |
+| ----- | --------- | ------------------- | --------- | ----------- |
+| `PublicKey` | String | Blob | Yes | The master public key of the validator that nominates the key. |
+| `ExportKey` | String | Blob | Yes | The export key. It must be a valid public key and not the same as `PublicKey`. |
+| `ExportKeyProof` | String | Blob | Yes | A fully canonical signature, by `ExportKey`, over the hash prefix for export key proofs, `PublicKey`, `ExportKey` and the `NetworkID` of this network. It proves that the holder of the key nominated it. |
+
+Applying the report:
+
+* Does nothing if the `AccountRoot` of the validator's master account does not exist yet. The report is repeated at each flag ledger, until the next `GenesisMint` funds the account.
+* Does nothing if the key is already in `ExportKeys` of the account.
+* Does nothing if the account already has 2 keys recorded in the current rotation epoch (90 days of close time). One is the key for the epoch, and one is a replacement for a lost key file.
+* Otherwise adds an `ExportKeyEntry`, with the `ExportKey` and the `CloseTime` of the parent ledger, at the front of `ExportKeys` of the `AccountRoot`, and keeps at most the 16 newest entries. A new key never replaces an old one, so a validator keeps signing with old keys for exporters whose signer lists still name them.
+* Adds one to `ExportKeysSeq` in the [UNLReport](/docs/protocol-reference/ledger-data/ledger-objects-types/unl-report) ledger entry. Exporters compare it to their own `ExportKeysSeq` to learn that their signer list needs to be updated.
+
+| Result | Condition |
+| ------ | --------- |
+| `temDISABLED` | The Export amendment is not enabled. |
+| `temMALFORMED` | `ExportKeyReport` is combined with `ActiveValidator` or `ImportVLKey`, or `PublicKey` or `ExportKey` is not a valid public key, or they are the same. |
+| `temBAD_SIGNATURE` | `ExportKeyProof` does not verify. |
+
+### ImportVLKey and RemoteNetworkID
+
+_(Added by the [Export amendment][].)_
+
+The `ImportVLKey` object of a `UNLReport` can have an optional `RemoteNetworkID` (UInt32): the network whose validator lists the key signs. When the field is absent, the key is for the XRPL, which is how every vote before the amendment reads. An explicit `0` is not allowed (`temMALFORMED`), and the field is refused (`temDISABLED`) while the amendment is not enabled. A validator approves a vote only for a key and a network that its own configuration or ledger agrees on. In the configuration, `[import_vl_keys]` lines have the form `<hex key> [network id]`.

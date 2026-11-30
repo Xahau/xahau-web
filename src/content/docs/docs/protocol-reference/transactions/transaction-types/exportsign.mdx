@@ -1,0 +1,104 @@
+---
+title: ExportSign
+description: >-
+  An ExportSign transaction carries one validator's multisignature over a
+  pending export. Validators create it automatically; it is never relayed.
+---
+\[[Source](https://github.com/Xahau/xahaud/blob/export_v2/src/xrpld/app/tx/detail/Export.cpp)]
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+An `ExportSign` transaction adds one signature from a UNL validator's export key to a pending [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry. Each validator that holds an export key listed in the signer list of the export applies an `ExportSign` to its own open ledger during the signing window that an [Export](/docs/protocol-reference/transactions/transaction-types/export) opens.
+
+`ExportSign` has no sender: `Account` is the zero account, and the transaction is unsigned, unsequenced and free. It is not a pseudo-transaction. Unlike a pseudo-transaction that consensus disputes and discards, an `ExportSign` that loses its first round is retried, so a signature proposed by one validator typically lands one ledger later.
+
+### Example
+
+```json
+{
+  "TransactionType": "ExportSign",
+  "Account": "rrrrrrrrrrrrrrrrrrrrrhoLvTp",
+  "Fee": "0",
+  "Sequence": 0,
+  "SigningPubKey": "",
+  "NetworkID": 21337,
+  "LedgerSequence": 21225474,
+  "TransactionHash": "3F7B2C9D1E4A5B6C8D0E1F2A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E",
+  "Signer": {
+    "Account": "rBuDxS5xJi1xv5Qr8ZmZR3pq9kXbqCW4cD",
+    "SigningPubKey": "ED5F5AC8B98974A3CA843326D9B88CEBD0560177B973EE0B149F782911AE5C1B7E",
+    "TxnSignature": "A3C1F5D2E4B6879A0B1C2D3E4F5061728394A5B6C7D8E9F0A1B2C3D4E5F60718293A4B5C6D7E8F912233445566778899AABBCCDDEEFF00112233445566778899"
+  }
+}
+```
+
+`NetworkID` is present only on networks with an ID above 1024.
+
+### Fields
+
+| Field | JSON Type | \[Internal Type]\[] | Required? | Description |
+| ----- | --------- | ------------------- | --------- | ----------- |
+| `LedgerSequence` | Number | UInt32 | Yes | The sequence of the ledger in which the [Export](/docs/protocol-reference/transactions/transaction-types/export) created the `ExportedTxn` entry. |
+| `TransactionHash` | String | Hash256 | Yes | The ID of the exported transaction without signatures (the unsigned ID). Together with `LedgerSequence` it identifies the `ExportedTxn` entry. |
+| `Signer` | Object | STObject | Yes | The signature. It has the three fields in the next table. |
+
+| `Signer` field | JSON Type | \[Internal Type]\[] | Description |
+| -------------- | --------- | ------------------- | ----------- |
+| `Account` | String | AccountID | The account derived from `SigningPubKey`. It must be an `Account` in the `SignerEntries` of the `ExportedTxn` entry. |
+| `SigningPubKey` | String | Blob | The validator's export key. It must be a valid public key. |
+| `TxnSignature` | String | Blob | The signature of the export key over the multi-signing data of the exported transaction for this signer. The signature must be fully canonical. |
+
+An `ExportSign` has no other fields: `preflight` returns `temMALFORMED` for any field other than `TransactionType`, `Account`, `Sequence`, `Fee`, `SigningPubKey`, `NetworkID`, `LedgerSequence`, `TransactionHash` and `Signer`. This stops the transaction from being used to put data in the ledger for free, and stops one signature from having more than one transaction ID.
+
+### Common Fields
+
+| Field | Value |
+| ----- | ----- |
+| `Account` | `rrrrrrrrrrrrrrrrrrrrrhoLvTp` (`ACCOUNT_ZERO`) |
+| `Fee` | `0` |
+| `Sequence` | `0` |
+| `SigningPubKey` | `""` (empty string) |
+| `Flags` | Absent. Even an explicit `0` is refused. |
+
+`TxnSignature`, `Signers`, `TicketSequence`, `PreviousTxnID`, `Time` and `JsonTxDelta` must be absent from the outer transaction.
+
+### Who submits an ExportSign
+
+Only validators create `ExportSign` transactions. A validator creates one when it builds its open ledger, for every pending export that:
+
+* was created in an earlier, closed ledger and is still inside its signing window of 4 ledgers,
+* is of a transaction type that `ExportSchema` still allows, and
+* does not yet hold a signature from the key.
+
+If the validator holds several of the keys listed in the export's signer list, it creates one `ExportSign` for each.
+
+An `ExportSign` cannot be checked without the ledger, so it never travels on its own: a node does not relay it, refuses one submitted through `submit` (it carries no signature that the submission path can check), and peers get it only as part of a consensus proposal set. Validators receive each other's signatures that way.
+
+### What applying an ExportSign does
+
+The transaction adds the `Signer` to the `Signers` array of the `ExportedTxn` inside the [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry. The array is kept sorted by `Account`, so the entry always holds a transaction that the other network accepts. No other entry changes.
+
+When the window closes, [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal) compares the weight of the collected signatures to the quorum.
+
+### Error cases
+
+| Result | Condition |
+| ------ | --------- |
+| `temDISABLED` | The Export amendment is not enabled. |
+| `temMALFORMED` | The outer transaction is not exactly the shape above, or `Signer.SigningPubKey` is not a valid public key, or `Signer.Account` is not the account of that key. |
+| `telNETWORK_ID_MAKES_TX_NON_CANONICAL`, `telREQUIRES_NETWORK_ID`, `telWRONG_NETWORK` | The `NetworkID` is present on a network with an ID of 1024 or below, absent on a network above 1024, or not the network's ID. |
+| `tefFAILURE` | No `ExportedTxn` entry exists for `LedgerSequence` and `TransactionHash`, for example because the signing window already closed. |
+| `tefBAD_AUTH` | `Signer.Account` is not in the signer list recorded in the `ExportedTxn` entry. |
+| `tefALREADY` | The `Signers` array already holds a signature from `Signer.Account`. |
+| `tefBAD_SIGNATURE` | `TxnSignature` is not a fully canonical signature, by `SigningPubKey`, over the multi-signing data of the exported transaction for `Signer.Account`. |
+
+### Related
+
+* [Export](/docs/protocol-reference/transactions/transaction-types/export): Opens the signing window
+* [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal): Closes the signing window
+* [Export keys](/docs/infrastructure/advanced-configuration#export-keys-export_key_file): How validators hold their export keys
+* [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn): The entry that collects the signatures

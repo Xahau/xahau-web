@@ -1,0 +1,148 @@
+---
+title: Exporter
+description: An account's standing on one remote network under the Export feature - its signer list there, ticket pool, Sequence, balance and exports in flight.
+---
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+An `Exporter` object records an account's standing on one other network (the XRP Ledger or another XRPL-protocol network) that it exports transactions to. The ledger keeps one `Exporter` per account and per remote network. It holds the account's signer list on that network, its pool of unused tickets, its Sequence and XRP balance there, and the exports it has in flight. These values are what the ledger last learned from [Import](/docs/protocol-reference/transactions/transaction-types/import) transactions, not live data from the remote network.
+
+An account's own master and regular keys on the remote network are untouched, so whoever holds them can still transact for the account there. The ledger learns of such activity only when a transaction is imported.
+
+See [Export](/docs/features/network-features/export) for the overall design.
+
+### Lifecycle
+
+* **Creation.** An `Exporter` is created when an [Import](/docs/protocol-reference/transactions/transaction-types/import) of a proof from the remote network records something for the account there: a `SignerListSet` that sets the account's signer list, or any other transaction of the account's own (recorded only in `ImportSequence`). It is inserted in the owner directory of `Account`.
+* **Listing.** An `Exporter` is _listed_ when it has an `ExportNode` field, meaning it is also linked in the exporter directory and the ledger acts for it on that network. An account becomes listed once an Import it signs records a signer list that names the account of one of the UNL's export keys, past or present. A record that holds only an `ImportSequence` is not listed. The ledger unlists a record when a later Import records a signer list that is not the UNL's, or when an export closes below quorum under such a list. Setting the `asfExporter` flag in an [AccountSet](/docs/protocol-reference/transactions/transaction-types/accountset) transaction lists the account's records again wherever the stored list is the UNL's. Clearing `asfExporter` unlists all of them. No `lsf` flag is stored for it: `asfExporter` is reflected only by the presence of `ExportNode`.
+* **Updates.** For a listed `Exporter` the ledger keeps `ExportTickets`, `ExportSequence`, `ExportTicketNext`, `ExportTicketPending`, `ExportKeysSeq`, `Balance`, `LedgerSequence`, `TransactionIndex` and `Indexes` in step. Relays import each remote transaction that changes any of them. Exports through [Export](/docs/protocol-reference/transactions/transaction-types/export), [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal) and [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto) also modify it.
+* **Deletion.** No transaction deletes an `Exporter`.
+
+### Example JSON
+
+```json
+{
+  "LedgerEntryType": "Exporter",
+  "Flags": 0,
+  "Account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+  "RemoteNetworkID": 0,
+  "ExportSignerList": {
+    "SignerQuorum": 2,
+    "SignerEntries": [
+      {
+        "SignerEntry": {
+          "Account": "rUn84CUYbNjRoTQ6mSW7BVJPSVJNLb1QLo",
+          "SignerWeight": 1
+        }
+      },
+      {
+        "SignerEntry": {
+          "Account": "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
+          "SignerWeight": 1
+        }
+      }
+    ],
+    "LedgerSequence": 91234567,
+    "TransactionIndex": 12
+  },
+  "ExportTickets": [
+    "0000003D31000000000000000000000000000000000000000000000000000000"
+  ],
+  "ExportTicketNext": 110,
+  "ExportSequence": 111,
+  "ImportSequence": 7,
+  "ExportKeysSeq": 3,
+  "Indexes": [
+    "C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3"
+  ],
+  "Balance": "25000000",
+  "LedgerSequence": 91234890,
+  "TransactionIndex": 3,
+  "ExportNode": "0000000000000000",
+  "OwnerNode": "0000000000000000",
+  "PreviousTxnID": "5463C6E08862A1FAE5EDAC12D70ADB16546A1F674930521295BC082494B62924",
+  "PreviousTxnLgrSeq": 6,
+  "index": "B1F0E6D5C4A3928170F6E5D4C3B2A1908F7E6D5C4B3A29180F7E6D5C4B3A2918"
+}
+```
+
+### Fields
+
+An `Exporter` object has the following fields:
+
+| Field                 | JSON Type | [Internal Type][] | Required? | Description |
+| --------------------- | --------- | ----------------- | --------- | ----------- |
+| `LedgerEntryType`     | String    | UInt16            | Yes       | The value `0x0056`, mapped to the string `Exporter`, indicates that this object is an Exporter object. |
+| `Flags`               | Number    | UInt32            | Yes       | A bit-map of boolean flags. No flags are defined for the `Exporter` object type, so this value is always `0`. |
+| `Account`             | String    | AccountID         | Yes       | The account this record is for. The same address is the account's address on the remote network. |
+| `RemoteNetworkID`     | Number    | UInt32            | Yes       | The Network ID of the remote network this record is for. `0` is the XRP Ledger. |
+| `ExportSignerList`    | Object    | Object            | No        | The account's signer list on the remote network, as last proven by an Import of its `SignerListSet`. See [ExportSignerList Fields](#exportsignerlist-fields). A `SignerListSet` that removes the list is recorded as a list with no entries, so that its position still orders later imports. |
+| `ExportTickets`       | Array     | Vector256         | No        | The tickets the account holds unused on the remote network. See [ExportTickets Encoding](#exporttickets-encoding). The field is absent when the pool is empty. |
+| `ExportTicketNext`    | Number    | UInt32            | No        | A watermark. Tickets created on the remote network below this number are never added to the pool again, so a replayed older `TicketCreate` cannot revive spent tickets. Set to the account's Sequence there when the record is first listed, and to one past the highest ticket recorded after that. |
+| `ExportSequence`      | Number    | UInt32            | No        | The account's Sequence on the remote network, as last proven. |
+| `ImportSequence`      | Number    | UInt32            | No        | The Sequence of the last transaction of the account's own on the remote network that it imported as a proof. It protects such proofs from replay. A record that has only this field is not listed. |
+| `ExportTicketPending` | Number    | UInt32            | No        | The ticket (or, for the backstop `TicketCreate` sent when the pool is empty, the Sequence) used by an automatic `TicketCreate` that the ledger has exported and that has not yet returned. While present, the ledger does not export another ticketed refill; the backstop is held back only while this holds the same `Sequence`. |
+| `ExportKeysSeq`       | Number    | UInt32            | No        | The [`ExportKeysSeq`](/docs/protocol-reference/ledger-data/ledger-objects-types/unl-report) of the UNL report that the account's signer list was built for. When it is behind the UNL report, the ledger exports a `SignerListSet` for the current keys. |
+| `Indexes`             | Array     | Vector256         | No        | The IDs of the [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) objects of the account's exports in flight. At most 256 entries. |
+| `Balance`             | String    | Amount            | No        | The account's XRP balance on the remote network, in drops, as of the transaction at `LedgerSequence` and `TransactionIndex`. Relays hold an unfunded export back until it covers the cost. |
+| `LedgerSequence`      | Number    | UInt32            | No        | The index, on the remote network, of the ledger that holds the latest transaction of the account's own that updated `Balance`. |
+| `TransactionIndex`    | Number    | UInt32            | No        | The position of that transaction within its ledger on the remote network. Together with `LedgerSequence` it orders updates, so an older proof cannot overwrite a newer one. |
+| `ExportNode`          | String    | UInt64            | No        | A hint indicating which page of the exporter directory links to this object. Present only while the record is listed. |
+| `OwnerNode`           | String    | UInt64            | Yes       | A hint indicating which page of the owner directory links to this object, in case the directory consists of multiple pages. |
+| `PreviousTxnID`       | String    | Hash256           | Yes       | The identifying hash of the transaction that most recently modified this object. |
+| `PreviousTxnLgrSeq`   | Number    | UInt32            | Yes       | The [index of the ledger][ledger index] that contains the transaction that most recently modified this object. |
+
+#### ExportSignerList Fields
+
+| Field              | JSON Type | [Internal Type][] | Required? | Description |
+| ------------------ | --------- | ----------------- | --------- | ----------- |
+| `SignerQuorum`     | Number    | UInt32            | Yes       | The quorum of the signer list on the remote network. |
+| `SignerEntries`    | Array     | Array             | Yes       | The signers, each a `SignerEntry` object with `Account` (the account of a validator's export key) and `SignerWeight`. `WalletLocator` is also permitted in a `SignerEntry` but is optional. |
+| `LedgerSequence`   | Number    | UInt32            | Yes       | The index, on the remote network, of the ledger that holds the `SignerListSet` that set this list. |
+| `TransactionIndex` | Number    | UInt32            | Yes       | The position of that `SignerListSet` within its ledger. |
+
+#### ExportTickets Encoding
+
+Each element of `ExportTickets` is a 256-bit value that packs up to six ticket ranges. A range is five bytes: a big-endian UInt32 for the first ticket number, followed by a one-byte count. Ranges are packed from the front of the element and the last two bytes are zero. Ranges are sorted, do not overlap, are merged when adjacent, and are at most 255 long. Empty slots appear only at the tail, and no element is empty.
+
+For example, `0000003D31` followed by zeros is one range: 49 tickets (`0x31`) starting at ticket 61 (`0x3D`). In the example above, ticket 60 is held by the export in flight that `Indexes` names, so it is not in the pool.
+
+### Exporter ID Format
+
+The ID of an `Exporter` object is the [SHA-512Half][] of the following values, concatenated in order:
+
+* The Exporter space key (`0x0056`)
+* The AccountID of the `Account`
+* The `RemoteNetworkID`, as a 4-byte big-endian integer
+
+#### Exporter Directory
+
+A listed `Exporter` is also linked in a directory whose ID is the SHA-512Half of the space key `0x0158` alone. The ledger walks this directory to find the exporters it acts for.
+
+### Reserve and Account Deletion
+
+An `Exporter` object is in the owner directory of `Account` and counts as one object toward the account's owner reserve. An account with an `Exporter` object cannot be deleted with [AccountDelete](/docs/protocol-reference/transactions/transaction-types/accountdelete), because the object is not one of the types that AccountDelete removes.
+
+### Fetching with ledger_entry
+
+Use the `exporter` field of the `ledger_entry` method, either as the object ID or by fields:
+
+```json
+{
+  "command": "ledger_entry",
+  "exporter": {
+    "account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+    "network_id": 0
+  },
+  "ledger_index": "validated"
+}
+```
+
+### Related
+
+* [export_info](/docs/features/http-websocket-apis/export-info) reports an account's exports and its record on each network.
+* [xport_tickets](/docs/hooks/functions/export/xport_tickets) and [xport_ticket](/docs/hooks/functions/export/xport_ticket) read the ticket pool from a Hook.
+* [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) objects are listed in `Indexes`.

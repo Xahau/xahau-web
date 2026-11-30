@@ -10,6 +10,7 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 <TabItem label="C">
 * Write the canonical hash of the originating transaction to the output buffer.
 * If flags = 1 and the transaction is an EMIT_FAILURE transaction then write the canonical hash of the originating transaction that caused the emission.
+* _(Added by the [Export amendment][].)_ In a [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback) call about an export, write the id of the `Export` transaction the Hook emitted with [`xport()`](/docs/hooks/functions/export/xport), whichever transaction brought the result (an `Import` or an `ExportFinal`). With flags = 1, write the id of that transaction instead.
 </TabItem>
 
 <TabItem label="JavaScript">

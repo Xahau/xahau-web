@@ -29,7 +29,7 @@ Interact directly with an xahaud server using public API methods. These methods 
 | ledger_closed  | Retrieve the most recently closed ledger version.  |
 | ledger_current | Retrieve the current working ledger version.       |
 | ledger_data    | Access raw ledger content.                         |
-| ledger_entry   | Retrieve a specific element from a ledger version. Supports the `random` ([Random](/docs/protocol-reference/ledger-data/ledger-objects-types/random)) and `app_loader` ([AppLoader](/docs/protocol-reference/ledger-data/ledger-objects-types/app-loader)) selectors. |
+| ledger_entry   | Retrieve a specific element from a ledger version. Supports the `random` ([Random](/docs/protocol-reference/ledger-data/ledger-objects-types/random)) and `app_loader` ([AppLoader](/docs/protocol-reference/ledger-data/ledger-objects-types/app-loader)) selectors. Also supports the `exporter` ([Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter)), `exported_txn` ([ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn)), `shadow_ticket` ([ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket)) and `export_fee` ([ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee)) selectors. _(Added by the [Export amendment][].)_ |
 
 ### Transaction Methods
 
@@ -92,6 +92,15 @@ _(Requires the [PriceOracle amendment](/docs/features/amendments/#priceoracle).)
 | Method | Description |
 | ------ | ----------- |
 | [hook_validate](/docs/features/http-websocket-apis/hook-validate) | Run the Hook guard checker and WebAssembly validation against Hook code. Disabled by default on networked nodes. |
+
+### Export Methods
+
+_(Added by the [Export amendment][].)_
+
+| Method | Description |
+| ------ | ----------- |
+| [export_info](/docs/features/http-websocket-apis/export-info) | Report the UNL's export keys, known networks, exports in their signing window and listed exporters. |
+| [export_setup](/docs/features/http-websocket-apis/export-setup) | Build the SignerListSet an account signs on another network to become an exporter. |
 
 ### PWA Methods
 

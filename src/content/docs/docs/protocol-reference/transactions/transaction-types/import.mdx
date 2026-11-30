@@ -41,7 +41,7 @@ _It is recommended that if you use a `SignerList` or `RegularKey` to sign your t
 * If the inner (xpop) transaction is `AccountSet` the mainet existing flags will be transfered to the new network.
 * If the inner (xpop) transaction is `SetRegularKey` with the `RegularKey` field omitted or empty, and a signers list does not exist for the account then the `lsfDisableMaster` flag will be set on the account.
 * If the inner (xpop) transaction is `SetRegularKey` then the `lsfPasswordSpent` flag will be set on the account.
-* TicketSequence is not available on `Import`
+* TicketSequence is not available on `Import`, except for an XPOP that brings an export back. _(Changed by the [Export amendment][]; see [Importing an Export result](#importing-an-export-result).)_
 
 ### Importing for the Issuer
 
@@ -62,3 +62,32 @@ A `Payment` transaction on mainnet to the Issuer will result in a `Payment` tran
 > c hook: https://example.com
 
 _Please note that the process of importing for the issuer involves specific transaction types and requires careful configuration. Always ensure that the hooks are correctly set up and that the transactions are valid for the intended operations._
+
+### Importing an Export result
+
+_(Added by the [Export amendment][].)_
+
+With the Export amendment, an `Import` can also bring back what an account did on another network, and not only on the XRPL. The network an XPOP comes from is the network that the publisher key of its validator list is trusted for (`unl.public_key`). A key is trusted for the XRPL (network `0`) unless it is listed otherwise: in the [`[import_vl_keys]`](/docs/infrastructure/advanced-configuration#import-vl-keys-network-id-import_vl_keys) section of the validators file, with the network ID after the key (`<hex key> [network id]`), or by an `ImportVLKey` that has a `RemoteNetworkID` in the [UNLReport](/docs/protocol-reference/transactions/pseudo-transaction-types/unlreport). An XPOP signed by a key that is not trusted is refused with `telIMPORT_VL_KEY_NOT_RECOGNISED`.
+
+The kinds of `Import` below are new. Imports from a network other than the XRPL, and loopback imports, never mint XAH, install keys or move the account's `ImportSequence`, and need an existing account.
+
+#### Export results and sync imports (free imports)
+
+An `Import` by an existing account with an outer `Sequence` of `0` and no outer `TicketSequence` is a *loopback* import: the fee burned on the other network paid for it. Its `Fee` must be `0`, its `Issuer` field is not allowed (`temMALFORMED`), the account's hooks do not run as for an ordinary transaction, and anyone may relay it. An import that consumes a shadow ticket calls only the exporting Hook's `cbak`; any other loopback import runs the account's hooks only as a [collect call](/docs/hooks/concepts/collect-call). The outer signature does not authorise it; the ledger's own records do.
+
+There are two forms:
+
+* **An export coming back.** The inner transaction of the XPOP used a ticket (`TicketSequence`). The ledger must hold a [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) for that ticket on that network, or the ticket must be unused in the account's [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry, which must be listed (`tefNO_TICKET` otherwise). Applying it deletes the shadow ticket and releases its reserve, removes the ticket from the unused tickets, and calls the exporting Hook back with `cbak`. `what` is `2` if the inner transaction is the export itself (its ID without signatures equals the `TransactionHash` of the shadow ticket), and `1` if anything else used the ticket. For a listed exporter, the `Exporter` entry also records the account's `Sequence` and `Balance` there. A ticketed XPOP is only accepted as a loopback import: the outer `Sequence` and `Fee` must be `0`, or the `Import` is `temMALFORMED`.
+* **A sync import.** The inner transaction has no ticket, and is a `TicketCreate` or `SignerListSet` of an account that is a listed exporter. It records the tickets that the `TicketCreate` made, the account's `Sequence` there, its balance, or the signer list. It is refused if it records nothing new (`tefALREADY`), if the account is not a listed exporter or the type is another one (`tefPAST_SEQ`), or if the `Fee` is not `0` (`temBAD_FEE`).
+
+A loopback import costs nothing: the base fee is `0`. `OperationLimit` is not required in the inner transaction of a loopback import (an export coming back or a sync import).
+
+#### Setting up an exporter
+
+An import of a `SignerListSet`, signed by the account itself, records the signer list that the account holds on the network of the XPOP in the `ExportSignerList` field of its `Exporter` entry, with the ledger and index at which it was set. It is refused with `tefALREADY` if the inner transaction failed, or if a list from a later position is already recorded (for a network other than the XRPL; for the XRPL the import is applied as before). When the list names the account of an export key of the UNL, the account becomes an exporter: the `Exporter` entry is listed, so that the ledger keeps its tickets and signer list in step, and the unused tickets start from the account's `Sequence` there. A list that is not the UNL's is recorded, and the account is not listed as an exporter.
+
+From a network other than the XRPL, this import records the list and nothing else. From the XRPL, the list is installed as the account's signer list on Xahau as before, except when it names an export key of the UNL: it is then recorded in the `Exporter` entry only, because installing it would let the UNL sign for the account on Xahau.
+
+#### Proofs from another network
+
+Any other inner transaction from a network other than the XRPL, imported by the account itself, is a proof only. Nothing happens in the ledger beyond recording the transaction's `Sequence` as `ImportSequence` in the `Exporter` entry of the account for that network. A Hook can read the transaction with `xpop_slot`. The `Sequence` must be above the recorded one (`tefPAST_IMPORT_SEQ`), and the inner `Fee` must be greater than zero (`temBAD_FEE`). A first `Import` of an account that does not exist yet must come from the XRPL, or it is refused with `telIMPORT_VL_KEY_NOT_RECOGNISED`.

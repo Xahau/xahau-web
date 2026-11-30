@@ -1,0 +1,172 @@
+---
+title: Export
+description: Export lets a hook have the Xahau UNL multisign a transaction for another XRPL-protocol network, such as XRPL mainnet, from the hook's own account.
+---
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+## What Export is
+
+Export lets a hook act on another network that uses the XRPL protocol, for example XRPL mainnet. The hook builds a transaction for that network and hands it to `xport()`. The validators on the Unique Node List (UNL) multisign it, from the hook's own account. The account has the same AccountID on both networks, so the hook account on Xahau and the account on the other network are the same address.
+
+An export runs in five parts:
+
+1. The hook emits the transaction. Applying it creates an on-ledger record of the export.
+2. Each validator adds its signature to that record, on-ledger. Nothing is gathered off-ledger.
+3. Once enough validators have signed, [relays](#relays) send the signed transaction to the other network.
+4. The result on the other network comes back as an XPOP, a proof of a transaction on a ledger the other network's validators signed. Anyone can import it.
+5. The import happens exactly once and calls the hook back.
+
+This is the reverse direction of [Import and Burn 2 Mint](/docs/features/burn-2-mint). Burn 2 Mint takes a burn on the other network and proves it on Xahau. Export takes a transaction authorized on Xahau and has it carried out on the other network. Both use XPOPs to bring results back.
+
+Export is for contracts that need to hold or move value, or change state, on another network without a custodian. The hook decides what to send. The UNL signs only what the [schema](#what-can-be-exported) allows.
+
+## Networks
+
+An export's destination network is the `NetworkID` of the transaction the hook supplies. If `NetworkID` is absent, the destination is network 0, the XRPL. [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) fills in a missing `NetworkID` in one case: if exactly one import VL key is trusted here (in `[import_vl_keys]` or the UNLReport), it sets that key's network. Networks with an id of 1024 or below do not accept a `NetworkID` field, so the ledger records the destination and strips the field from the transaction before it is signed.
+
+All export state is kept per network: the account's standing as an exporter, its shadow tickets, and the fee record. A result coming back names its network through the validator list (VL) that proves it. An `[import_vl_keys]` line may name its network after the key, as `<hex key> <network_id>`. See the [relay configuration](/docs/infrastructure/advanced-configuration#export-relays-export_relay).
+
+## Export keys
+
+Validators do not sign exports with their validator keys. Each validator holds separate ed25519 export keys, generated and rotated by the server.
+
+- **Nomination.** In flag-ledger validations, a validator includes its current export key with a proof of possession, a signature by the export key over data that includes the validator's master key, the export key and the network id.
+- **Reporting.** The UNL reports each nominated key in a [UNLReport](/docs/protocol-reference/transactions/pseudo-transaction-types/unlreport) transaction with an `ExportKeyReport`, only for validators that were active in more than half of the flag-ledger interval.
+- **Storage.** The key is recorded in `ExportKeys` on the validator's account, newest first. The [AccountRoot](/docs/protocol-reference/ledger-data/ledger-objects-types/accountroot) holds at most 16 keys. Recording a key increments `ExportKeysSeq` on the [UNLReport](/docs/protocol-reference/ledger-data/ledger-objects-types/unl-report) entry.
+- **Rotation limit.** At most 2 keys are recorded per validator in a 90-day epoch (7,776,000 seconds): the epoch's own key and one replacement, for example after a lost key file. A further nomination in the same epoch is ignored.
+- **Old keys keep signing.** A new key never replaces an old one. A validator signs for every exporter whose signer list still names one of its keys.
+- **Accounts.** The key needs an account to live on. A validator in the UNLReport without an account is given one, funded with 100 XAH, by the next `GenesisMint` after a flag ledger.
+
+A validator keeps its keys in the file named by `[export_key_file]`. Back it up: it is as sensitive as the validator token. See [export keys](/docs/infrastructure/advanced-configuration#export-keys-export_key_file).
+
+## Becoming an exporter
+
+An account's standing on one network is recorded in an [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) ledger entry. An export needs two things there: a signer list recorded for the account, without which the `Export` fails with `tecNO_TARGET`, and a ticket the ledger knows of. The ledger keeps the ticket pool supplied only for a listed exporter, so an account becomes one first.
+
+1. **Build the signer list.** Call [`export_setup`](/docs/features/http-websocket-apis/export-setup). It returns a `SignerListSet` for the other network that lists the UNL's current export keys, with a quorum of 80% of the signers rounded up.
+2. **Sign and submit it on the other network.** Autofill `Sequence` and `Fee` there, sign with the account's own key, and submit with any XRPL library. This is a normal transaction on that network. The `OperationLimit` field it carries binds it to Xahau so that its proof can be imported here.
+3. **Import its XPOP on Xahau.** The account submits an [Import](/docs/protocol-reference/transactions/transaction-types/import) of that `SignerListSet`. For a network other than the XRPL this Import records the signer list and does nothing else: no keys are installed on Xahau, nothing is minted, and the account's `ImportSequence` is not used.
+4. **The account is listed.** The account is listed only when the list names the account of at least one export key of a UNL validator. A list of the account's own keys is recorded, but the account is not listed.
+
+After step 4 the ledger keeps the account's state on the other network current, so a hook tracks none of it. It uses [`ExportAuto`](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto) pseudo-transactions, paid for by the exporter. Each listed exporter is examined once every 16 ledgers, in a slot its directory entry picks.
+
+| What | What the ledger does |
+| --- | --- |
+| Signer list | When the UNL's export keys change, exports a `SignerListSet` for the current keys, signed by the old list. At most once every 4096 ledgers, and only if the list would change. |
+| Tickets | Below 10 unused tickets, exports a `TicketCreate` for 50 more. The pool's last ticket is reserved for the ledger's own `TicketCreate`. |
+| Sequence | With an empty pool, exports a `TicketCreate` using the account's `Sequence` there, once per `Sequence` it knows. |
+| Balance | Tracks the account's XRP balance there. Relays hold back an export the account cannot fund. |
+| In flight | Tracks the shadow tickets of exports in flight, at most 256 per account per network. |
+
+Relays keep the ledger informed: they import each transaction of an exporter on the other network that changes any of this.
+
+An account can leave or rejoin with the `asfExporter` flag on [AccountSet](/docs/protocol-reference/transactions/transaction-types/accountset). Clearing it unlists the account on every network. Setting it lists the account again on each network where its signer list is still the UNL's, and fails with `tecNO_TARGET` if there is none. The ledger also unlists an account when it finds a signer list that is not the UNL's, since nobody on Xahau can sign for such a list.
+
+:::caution
+The ledger does not own the account on the other network. Its master key and regular key still work there. Whoever holds them can transact for the account, spend its tickets, or replace the signer list. The ledger learns of such activity only through Import.
+:::
+
+## Life of an export
+
+```text
+hook -- xport() --> Export (emitted transaction)
+                      |  creates ExportedTxn + ShadowTicket
+validators ---------> ExportSign x N   (4-ledger signing window)
+                      |
+                    ExportFinal
+                      |-- below quorum --> ticket returns, cbak(what=1)
+                      '-- at quorum -----> ShadowTicket keeps signed txn
+                                                  |
+relay <-------------------------------------------'
+  |  sends it to the other network, brings the result back as an XPOP
+  v
+Import (XPOP) --> ShadowTicket consumed, cbak(what=2)
+```
+
+1. **Emit.** A hook calls [`xport()`](/docs/hooks/functions/export/xport) with a complete transaction that the schema allows. As with `emit()`, `xport()` fills nothing in, so what the hook hands over is what the UNL signs. [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) completes one first, filling in `Account`, an empty `SigningPubKey`, `Sequence` 0, `OperationLimit`, `Fee` and `LastLedgerSequence`, each only if the hook left it out. The ledger allots the ticket only when the `Export` applies, from the account's pool, unless the hook sets `TicketSequence` itself. [`xport_tickets()`](/docs/hooks/functions/export/xport_tickets) counts the account's unused tickets and [`xport_ticket()`](/docs/hooks/functions/export/xport_ticket) reads them by index. A named ticket must be one the ledger knows of; naming the ticket of an export that is in flight replaces that export. `xport()` returns `NOT_EXPORTABLE` if the schema does not allow the transaction and `NO_TICKET` if the account has no usable ticket there.
+2. **Apply.** The [Export](/docs/protocol-reference/transactions/transaction-types/export) transaction applies in a later ledger. It creates an [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry holding a copy of the signer list, and a [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) entry for the ticket. A ticket is never both in the pool and shadowed.
+3. **Sign.** Each validator holding a listed key puts an [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign) transaction in its open ledger. It is from account zero, unsigned and unsequenced, and is never relayed. It is deliberately not a pseudo-transaction: proposed by one validator it loses its first round of consensus and is retried into the next ledger. Signers are kept sorted, so the entry always holds a submittable transaction.
+4. **Close.** Four ledgers after the export was created, an [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal) pseudo-transaction deletes the `ExportedTxn`. At the signer list's quorum, the shadow ticket takes the signed transaction for relays to send. Below quorum, the ticket returns to the pool, the shadow ticket is removed, and the hook is called back with `what == 1`.
+5. **Return.** Relays send the signed transaction. The XPOP of whatever used the ticket on the other network is then imported, by anyone, which consumes the shadow ticket. Such an Import is free, uses no sequence, installs no keys and mints nothing.
+6. **Expire.** If an export has a `LastLedgerSequence` and nothing has come back once a ledger 32 past it has been proven for that network (see [fees](#fees)), an expiry `ExportFinal` removes the shadow ticket and calls the hook back with `what == 1`. Expiry is checked only for a listed exporter, at its slot once every 16 ledgers (at most 16 exports per slot), and not within 8 ledgers of the shadow ticket last changing. The ticket is not returned to the pool: it was signed and sent, and a missing Import does not prove the other network no longer holds it. The ledger's own exports have no `LastLedgerSequence`. They are resent instead.
+
+The signing window counts Xahau ledgers, but the expiry clock is the other network's ledger index, which advances only when an `Ingest` proof lands (see [fees](#fees)). `xport_prepare()` sets `LastLedgerSequence` 256 ledgers past the last proven ledger, if one has been proven.
+
+## Callbacks
+
+The hook's [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback) runs once per export. In it, `otxn_id()` returns the id of the `Export` transaction, the value `xport()` gave the hook. With `flags` of `1` it returns the id of the transaction that brought the news.
+
+| `what` | Meaning | Triggers |
+| --- | --- | --- |
+| `2` | The export itself came back. This does not mean it succeeded there: a `tec` result also comes back, so check the result in the metadata. [`xpop_slot()`](/docs/hooks/functions/slot/xpop_slot) holds the transaction and its metadata. | An Import whose transaction has the same id, without signatures, as the export. |
+| `1` | The export did not run. | The `Export` failed to apply (for example `tecINSUFF_FEE`). It closed below quorum. It expired. Something else used its ticket on the other network. |
+
+Every quorum of signatures gives a different signed id, so an export is recognised by its id without signatures. An Import that consumes the shadow ticket with any other transaction calls `cbak` with `what == 1`.
+
+After a close below quorum the collected signatures are public. Until its `LastLedgerSequence` passes, somebody else could submit the export. The hook should treat `what == 1` as "may still run" until then if that matters.
+
+## Fees
+
+**On Xahau.** An `Export` pays the ordinary fee of an emitted transaction, plus one base fee per signer on the account's list on the destination network, plus one for the final. An `ExportAuto` costs the base fee times two more than the number of signers. The exporter pays it from its balance, since the pseudo-transaction itself carries no fee.
+
+**On the other network.** The transaction's `Fee` is priced in that network's reference fees: one for the transaction, one per signer on the list, and whatever the schema says the transaction type pays on top (for example, an `EscrowFinish` with a `Fulfillment` pays 32 reference fees plus one per 16 bytes). The `Export` is refused with `tecINSUFF_FEE` if `Fee` is below that count times 10 drops, the other network's base fee. `xport_prepare()` sets `Fee` to the count times the network's *fee unit* from the [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee) entry, which is 10 drops until a proof arrives. A hook can read the record with [`xport_fee()`](/docs/hooks/functions/export/xport_fee).
+
+**Proof of fees.** An [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest) transaction proves what transactions on the other network pay. Its proof, an XPOF, is an XPOP without a transaction: one ledger's header and its parent's, the validations proving it, the inner nodes of its transaction tree, and 8 sampled transactions in full, chosen by the ledger's own hash so no relay can pick them. The ledger records, per network, the proven ledger's index, the drops its transactions burned, and the median fee per signature among the samples. The fee unit starts at the first median. Each newer proof folds the previously recorded median into it by eighths, never below 10 drops, so the unit trails the latest median by one sample. The recorded index is also the clock exports expire by.
+
+An `Ingest` has no account, no signature and no fee, and runs no hooks. Anyone holding a proof may submit it. A proof is accepted only from a ledger newer than the last recorded, and the ledger takes one proof per network per 60 seconds, keeping the fullest.
+
+## Relays
+
+A relay is an `xahaud` server with an `[export_relay]` section. Outbound, it sends exports that have reached quorum to a peer on the other network, and resends them while the ledger still waits. Inbound, it fetches the transaction tree of every validated ledger from that peer. It imports each transaction that returns an export, or records an exporter's activity there (new tickets or a new signer list). It also submits `Ingest` proofs.
+
+A relay needs no account or seed, because these imports and proofs are free. The peer is trusted for nothing: what it sends is accepted only as an XPOP or XPOF, which the ledger checks against the other network's validator list. Pin the peer by its node public key to prevent takeover of the connection. See [relay configuration](/docs/infrastructure/advanced-configuration#export-relays-export_relay).
+
+## What can be exported
+
+`ExportSchema` is a hand-maintained, amendment-gated table of the transaction types, fields and flags that both networks read the same way. A type, field or flag not in the table is refused with `NOT_EXPORTABLE`. A change to the table needs an amendment, because it decides whether an `Export` applies. `AccountDelete` and `SetRegularKey` are left out on purpose, since they would remove the account's signer list on the other network.
+
+| Type | Notes |
+| --- | --- |
+| `Payment` | |
+| `TrustSet` | |
+| `OfferCreate`, `OfferCancel` | |
+| `AccountSet` | |
+| `SignerListSet`, `TicketCreate` | |
+| `EscrowCreate`, `EscrowCancel` | |
+| `EscrowFinish` | Pays extra for a `Fulfillment`. |
+| `PaymentChannelCreate`, `PaymentChannelFund`, `PaymentChannelClaim` | |
+| `CheckCreate`, `CheckCash`, `CheckCancel` | |
+| `DepositPreauth` | `Authorize` and `Unauthorize` only, not credentials. |
+| `NFTokenMint`, `NFTokenBurn` | |
+
+Beyond the fields and flags listed for each type, a transaction may carry the common fields `Account`, `Fee`, `Sequence`, `TicketSequence`, `LastLedgerSequence`, `SourceTag`, `AccountTxnID`, `Memos`, `NetworkID`, `OperationLimit` and an empty `SigningPubKey`. `Signers` is added by the UNL as it signs; a hook's export must not carry it. Nested objects are limited to the `Memos`, `Signers` and `SignerEntries` arrays.
+
+## Reference
+
+**Hook API**
+
+- [`xport`](/docs/hooks/functions/export/xport), [`xport_prepare`](/docs/hooks/functions/export/xport_prepare), [`xport_tickets`](/docs/hooks/functions/export/xport_tickets), [`xport_ticket`](/docs/hooks/functions/export/xport_ticket), [`xport_fee`](/docs/hooks/functions/export/xport_fee)
+- [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback), [`xpop_slot`](/docs/hooks/functions/slot/xpop_slot)
+
+**Transactions**
+
+- [Export](/docs/protocol-reference/transactions/transaction-types/export), [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign), [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest), [Import](/docs/protocol-reference/transactions/transaction-types/import), [AccountSet](/docs/protocol-reference/transactions/transaction-types/accountset)
+- Pseudo-transactions: [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto), [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal), [UNLReport](/docs/protocol-reference/transactions/pseudo-transaction-types/unlreport)
+
+**Ledger entries**
+
+- [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter), [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn), [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket), [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee)
+- [AccountRoot](/docs/protocol-reference/ledger-data/ledger-objects-types/accountroot), [UNLReport](/docs/protocol-reference/ledger-data/ledger-objects-types/unl-report)
+
+**RPC**
+
+- [`export_info`](/docs/features/http-websocket-apis/export-info), [`export_setup`](/docs/features/http-websocket-apis/export-setup)
+
+**Configuration**
+
+- [`[export_key_file]`](/docs/infrastructure/advanced-configuration#export-keys-export_key_file), [`[export_relay]`](/docs/infrastructure/advanced-configuration#export-relays-export_relay)

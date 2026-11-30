@@ -1,0 +1,65 @@
+---
+title: xport_fee
+description: Returns what the ledger has proven of the fees on another network.
+---
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+### Concepts
+
+See [Export](/docs/features/network-features/export).
+
+### Behaviour
+
+* Reads the [`ExportFee`](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee) entry for the network `network_id`, which records the fees seen in the ledger last proven for that network, and returns the value selected by `what`.
+* `network_id` is the `NetworkID` of the other network. `0` is the XRPL. It is not validated against the networks the ledger knows: a network with no `ExportFee` entry behaves as one for which no ledger has been proven.
+* `UNIT` and `MEDIAN` are in drops per signature: the fee a transaction on that network pays divided by one plus the number of signers it carries (the reference fee is `10`). `MEDIAN` is the median of that over transactions sampled from the last proven ledger. `UNIT` starts as the first median recorded. Each newer proof folds the previously recorded median into it by eighths, never below the reference fee of `10`, so `UNIT` trails `MEDIAN` by one sample.
+* `what` is one of:
+
+| `what` | Macro              | Returns |
+| ------ | ------------------ | ------- |
+| `0`    | `XPORT_FEE_UNIT`   | The fee unit [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) prices an export by, in drops per signature. Always available. It is the reference fee, `10`, until a ledger has been proven. |
+| `1`    | `XPORT_FEE_MEDIAN` | The median fee over the sampled transactions of the last proven ledger, in drops per signature. |
+| `2`    | `XPORT_FEE_LEDGER` | The index of that ledger on the other network. Exports expire by this clock. |
+| `3`    | `XPORT_FEE_BURNED` | The drops the transactions of that ledger burned between them. Capped at the largest positive `int64_t`. |
+
+* `MEDIAN`, `LEDGER` and `BURNED` do not exist until a ledger has been proven for the network.
+* Does not require `etxn_reserve()`.
+
+### Definition
+
+```c
+int64_t xport_fee (
+    uint32_t network_id,
+    uint32_t what
+);
+```
+
+### Example
+
+```c
+// what the next export to the XRPL would be priced by, per signature
+int64_t unit = xport_fee(0, XPORT_FEE_UNIT);
+
+// the last ledger proven for the XRPL, if any
+int64_t ledger = xport_fee(0, XPORT_FEE_LEDGER);
+if (ledger == DOESNT_EXIST)
+    rollback(SBUF("No ledger proven yet"), ledger);
+```
+
+### Parameters
+
+| Name         | Type     | Description                                                               |
+| ------------ | -------- | ------------------------------------------------------------------------- |
+| `network_id` | uint32_t | The `NetworkID` of the other network. `0` for the XRPL.                   |
+| `what`       | uint32_t | Which value to return: `XPORT_FEE_UNIT` (`0`) to `XPORT_FEE_BURNED` (`3`).                 |
+
+### Return Code
+
+| Type    | Description |
+| ------- | ----------- |
+| int64_t | <p>On success, the requested value.<br /><br />If negative, an error:<br />`INVALID_ARGUMENT`<br />- `what` is greater than `3`.<br /><br />`DOESNT_EXIST`<br />- `what` is `1`, `2` or `3` and no ledger has been proven for the network.</p> |

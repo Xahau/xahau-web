@@ -49,6 +49,7 @@ Consider using an offline machine to generate validation keys and a validation t
 6. Open xahaud.cfg and paste in the `[validation_token]`, then restart the xahaud service.
 7. Paste the `attestation=""` into your [TOML](/docs/infrastructure/identity) file to prove the identity of your validator.
 8. Ensure private validation keys are stored securely, ideally separate from the validator.
+9. _(Added by the [Export amendment][].)_ Once Export is enabled, the validator also generates export keys and stores them in a file beside `xahaud.cfg` (`export_keys.txt` by default). Back this file up like the validator token, and share it between servers that validate with the same token. See [Export Keys](/docs/infrastructure/advanced-configuration#export-keys-export_key_file).
 
 ## On-Ledger Manifests
 

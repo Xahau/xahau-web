@@ -1,0 +1,348 @@
+---
+title: export_info
+description: >-
+  Reports the state of Export in a ledger: the UNL's export keys, known
+  networks, exports in their signing window and listed exporters.
+---
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+The `export_info` method reports the state of [Export](/docs/features/network-features/export) in a ledger. Without `account` it returns the export keys of the validators on the UNL, the networks the server knows, the exports in their signing window and a page of the listed exporters. With `account` it returns that account's exporter records, one per network, with their signers and every export in flight.
+
+### Availability
+
+* Available to non-admin (user) clients. The method is not gated by a configuration section.
+* The method does not require the amendment. When the Export amendment is not enabled in the selected ledger, it still answers and returns `"enabled": false`; the other fields are built from whatever the ledger holds.
+
+### Request Format
+
+An example of the request format:
+
+WebSocket:
+
+```json
+{
+    "id": 1,
+    "command": "export_info",
+    "ledger_index": "validated",
+    "limit": 50
+}
+```
+
+JSON-RPC:
+
+```json
+{
+    "method": "export_info",
+    "params": [
+        {
+            "account": "rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF"
+        }
+    ]
+}
+```
+
+Command line:
+
+```sh
+#Syntax: export_info [<account>]
+xahaud export_info rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF
+```
+
+### Request Parameters
+
+| Field          | JSON Type            | Required? | Description |
+| -------------- | -------------------- | --------- | ----------- |
+| `account`      | String               | No        | Classic address. Return only this account's records, one per network, each with its signers and every export it has in flight. When set, `limit` and `marker` are ignored. |
+| `limit`        | Number               | No        | Maximum number of listed exporters to return in `exporters`. Default 50; values above 400 are reduced to 400. Must be a positive integer. |
+| `marker`       | String               | No        | Hex ledger index. Continue the `exporters` list after the exporter with this index. Use the `marker` of the previous response. |
+| `ledger_hash`  | String               | No        | A 32-byte hex string for the ledger version to use. |
+| `ledger_index` | String or Number     | No        | The ledger index of the ledger to use, or a shortcut string such as `validated`, `closed` or `current`. Default `current`. |
+
+The ledger selectors are the usual ones; see the [request formatting guide](/docs/features/http-websocket-apis/request-formatting-guide).
+
+### Response Format
+
+An example of a successful response without `account`:
+
+```json
+{
+    "result": {
+        "enabled": true,
+        "network_id": 21337,
+        "default_network_id": 0,
+        "validators": [
+            {
+                "validator": "nHBoJCE3wPgkTcrNPMHyTJFQ2t77EyCAqcBRspFCpL6JhwCm94VZ",
+                "account": "rGhmKYvPXwuTLiXA8gWUZSWpEcNNxFgKXj",
+                "funded": true,
+                "keys": 1,
+                "export_key": "ED3B7C2A56E0F1C93D1B2C7E1A4D6F8B09C5E2A7D41F83B6C0E92A5D7F18B34C6A",
+                "export_account": "rUe8xKLY6EG1T2cbXZw4uDVHJkfa8qRXFy",
+                "recorded": 786700123,
+                "this_epoch": true
+            }
+        ],
+        "keys": {
+            "export_keys_seq": 3,
+            "rotation_period": 7776000,
+            "epoch": 101,
+            "epoch_ends": 793152000,
+            "max_keys": 16,
+            "max_keys_per_epoch": 2,
+            "refresh_every": 4096,
+            "validators": 1,
+            "with_key": 1,
+            "rotated_this_epoch": 1,
+            "signers": 1,
+            "quorum": 1
+        },
+        "networks": [
+            {
+                "network_id": 0,
+                "vl_keys": 1,
+                "ledger_index": 94562118,
+                "fee_unit": 10,
+                "sample_fee": 10
+            }
+        ],
+        "pending": [
+            {
+                "index": "1041DA030124A58D006ECBACA7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2",
+                "owner": "rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF",
+                "network_id": 0,
+                "created": 7261100,
+                "closes": 7261104,
+                "export_txn_id": "5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E",
+                "txn_hash": "A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2",
+                "weight": 0,
+                "quorum": 1,
+                "transaction_type": "Payment",
+                "ticket": 94100001,
+                "last_ledger_sequence": 94562400,
+                "fee": "20",
+                "signatures": 0
+            }
+        ],
+        "exporters": [
+            {
+                "account": "rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF",
+                "network_id": 0,
+                "index": "F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1",
+                "listed": true,
+                "tickets": {
+                    "count": 49,
+                    "ranges": [{ "first": 94100002, "count": 49 }],
+                    "next": 94100051
+                },
+                "sequence": 94100051,
+                "balance": "25000000",
+                "balance_ledger_index": 94562100,
+                "signer_list": {
+                    "quorum": 1,
+                    "signers": 1,
+                    "ours": true,
+                    "ledger_index": 94550000
+                },
+                "keys_seq": 3,
+                "in_flight": 1
+            }
+        ],
+        "exporters_listed": 1,
+        "ledger_current_index": 7261101,
+        "validated": false
+    }
+}
+```
+
+An example of a successful response with `account`:
+
+```json
+{
+    "result": {
+        "enabled": true,
+        "network_id": 21337,
+        "default_network_id": 0,
+        "records": [
+            {
+                "account": "rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF",
+                "network_id": 0,
+                "index": "F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1F4C1",
+                "listed": true,
+                "tickets": {
+                    "count": 49,
+                    "ranges": [{ "first": 94100002, "count": 49 }]
+                },
+                "signer_list": {
+                    "quorum": 1,
+                    "signers": 1,
+                    "ours": true,
+                    "ledger_index": 94550000,
+                    "accounts": ["rUe8xKLY6EG1T2cbXZw4uDVHJkfa8qRXFy"]
+                },
+                "keys_seq": 3,
+                "in_flight": 1,
+                "exports": [
+                    {
+                        "index": "C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3",
+                        "ticket": 94100001,
+                        "export_txn_id": "5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E5C1E",
+                        "txn_hash": "A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2A7B2",
+                        "last_ledger_sequence": 94562400,
+                        "signed": false
+                    }
+                ]
+            }
+        ],
+        "ledger_current_index": 7261101,
+        "validated": false
+    }
+}
+```
+
+The response also carries the usual ledger fields (`ledger_hash` and `ledger_index`, or `ledger_current_index`, and `validated`) for the ledger that was used.
+
+### Response Fields
+
+Fields present in every successful response:
+
+| Field                | JSON Type | Description |
+| -------------------- | --------- | ----------- |
+| `enabled`            | Boolean   | Whether the Export amendment is enabled in this ledger. |
+| `network_id`         | Number    | This server's own network ID. |
+| `default_network_id` | Number    | The network [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) fills in when a hook's transaction names none (a transaction passed to `xport()` without `NetworkID` goes to the XRPL), and the default `network_id` of [export_setup](/docs/features/http-websocket-apis/export-setup). It is the network of the only import VL key trusted by this server or voted into the UNLReport; with no key or more than one it is `0`, the XRPL. |
+
+Fields present when `account` is not given:
+
+| Field              | JSON Type | Description |
+| ------------------ | --------- | ----------- |
+| `validators`       | Array     | One entry for each valid validator in the UNLReport's active validators. See [validators entries](#validators-entries). |
+| `keys`             | Object    | How the UNL's export keys stand. See [keys object](#keys-object). |
+| `networks`         | Array     | One entry for each network known to this server. See [networks entries](#networks-entries). |
+| `pending`          | Array     | The exports in their signing window, at most 400. See [pending entries](#pending-entries). |
+| `exporters`        | Array     | A page of the listed exporters. Each entry is an [exporter record](#exporter-records) without signer accounts and without the `exports` list. |
+| `exporters_listed` | Number    | The total number of listed exporters in the ledger, not only the page returned. |
+| `marker`           | String    | Present only if more exporters follow. Pass it as `marker` to get the next page. |
+
+Field present when `account` is given:
+
+| Field     | JSON Type | Description |
+| --------- | --------- | ----------- |
+| `records` | Array     | The account's [exporter records](#exporter-records), one per network it holds a record on, each including `signer_list.accounts` and the `exports` list. Empty if the account has none. |
+
+#### validators entries
+
+| Field            | JSON Type | Description |
+| ---------------- | --------- | ----------- |
+| `validator`      | String    | The validator's master public key in base58 node-public format. |
+| `account`        | String    | The validator's account (derived from its master key), which holds its export keys. |
+| `funded`         | Boolean   | Whether that account exists. Without it, key reports have nowhere to be recorded until the next flag ledger creates it. |
+| `keys`           | Number    | The number of export keys recorded on the account (0 if none). |
+| `export_key`     | String    | _(When `keys` is above 0.)_ The newest export key, as hex. |
+| `export_account` | String    | _(When `keys` is above 0.)_ The address derived from `export_key`. This is the account listed in exporters' signer lists. |
+| `recorded`       | Number    | _(When `keys` is above 0.)_ The close time, in seconds since the Ripple Epoch, at which the newest key was recorded. |
+| `this_epoch`     | Boolean   | _(When `keys` is above 0.)_ Whether the newest key was recorded in the current rotation epoch. |
+
+#### keys object
+
+| Field                | JSON Type | Description |
+| -------------------- | --------- | ----------- |
+| `export_keys_seq`    | Number    | The UNLReport's `ExportKeysSeq` (0 if there is no UNLReport). It increases each time a key is recorded. A listed exporter's signer list is out of date when its `keys_seq` is behind it. |
+| `rotation_period`    | Number    | Length of a rotation epoch, in seconds (90 days). |
+| `epoch`              | Number    | The current rotation epoch: the parent ledger's close time divided by `rotation_period`. |
+| `epoch_ends`         | Number    | The close time, in seconds since the Ripple Epoch, at which the current epoch ends. |
+| `max_keys`           | Number    | The most export keys kept on one validator's account. |
+| `max_keys_per_epoch` | Number    | The most keys recorded for one validator in one epoch. |
+| `refresh_every`      | Number    | The least number of ledgers between automatic updates of one exporter's signer list. |
+| `validators`         | Number    | The number of entries in `validators`. |
+| `with_key`           | Number    | How many of them have at least one export key. |
+| `rotated_this_epoch` | Number    | How many of them have a key recorded in the current epoch. |
+| `signers`            | Number    | The number of keys a new signer list would contain (one per validator with a key). |
+| `quorum`             | Number    | The quorum a new signer list would get: 80% of `signers`, rounded up. |
+
+#### networks entries
+
+Network `0` is always listed.
+
+| Field         | JSON Type | Description |
+| ------------- | --------- | ----------- |
+| `network_id`  | Number    | The network's ID. |
+| `vl_keys`     | Number    | The number of import VL keys trusted for this network, from the server's validators file and from the UNLReport's `ImportVLKeys`. |
+| `ledger_index`| Number    | _(When ingest has proven fees for the network.)_ The ledger of that network last proven by an [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest) transaction; exports expire relative to it. From the [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee) entry. |
+| `fee_unit`    | Number    | _(Same condition.)_ The drops per signature that exports without a `Fee` default to. |
+| `sample_fee`  | Number    | _(Same condition.)_ The median fee unit sampled in that ledger. |
+
+#### pending entries
+
+An [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry: an export that is gathering UNL signatures.
+
+| Field             | JSON Type | Description |
+| ----------------- | --------- | ----------- |
+| `index`           | String    | The ledger index of the ExportedTxn entry. |
+| `owner`           | String    | The exporting account. |
+| `network_id`      | Number    | The network the export is for. |
+| `created`         | Number    | The ledger sequence at which the export was made. |
+| `closes`          | Number    | The ledger sequence at which its signing window closes (`created` plus 4). |
+| `export_txn_id`   | String    | _(If recorded.)_ The hash of the [Export](/docs/protocol-reference/transactions/transaction-types/export) transaction that made it. |
+| `txn_hash`        | String    | The transaction's hash on the other network without signatures. |
+| `weight`          | Number    | The signing weight collected so far. |
+| `quorum`          | Number    | The weight required. |
+| `transaction_type`| String    | The type of the exported transaction (see below). |
+| `ticket`          | Number    | The `TicketSequence` of the exported transaction, if it uses one. |
+| `sequence`        | Number    | The `Sequence` of the exported transaction, when it uses no ticket. |
+| `last_ledger_sequence` | Number | _(If set.)_ Its `LastLedgerSequence`. |
+| `fee`             | String    | _(If the fee is in XRP.)_ Its fee, in drops. |
+| `signatures`      | Number    | The number of signatures it carries so far. |
+
+The last six rows (`transaction_type` to `signatures`) describe the exported transaction and also appear in each `exports` entry that has been signed. Of `ticket` and `sequence` exactly one is present.
+
+#### exporter records
+
+An [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry: one account's standing on one network.
+
+| Field                  | JSON Type | Description |
+| ---------------------- | --------- | ----------- |
+| `account`              | String    | The exporter account. |
+| `network_id`           | Number    | The network this record is for. |
+| `index`                | String    | The ledger index of the Exporter entry. |
+| `listed`               | Boolean   | Whether the ledger acts for the account on that network (tickets, key refresh, expiry). A record can exist without being listed. |
+| `tickets`              | Object    | The account's unused tickets on that network, as last proven. |
+| `tickets.count`        | Number    | The number of unused tickets. |
+| `tickets.ranges`       | Array     | The tickets as ranges of consecutive sequences, each `{"first": <Number>, "count": <Number>}`. |
+| `tickets.next`         | Number    | _(If set.)_ The ticket watermark kept for the account's ticket pool. |
+| `tickets.refill_pending` | Number  | _(If set.)_ The ticket or sequence of an automatic `TicketCreate` that is still out. |
+| `sequence`             | Number    | _(If set.)_ The account's `Sequence` on that network, as last proven. |
+| `balance`              | String    | _(If set.)_ The account's XRP balance on that network, in drops, as last proven. |
+| `balance_ledger_index` | Number    | _(With `balance`.)_ The ledger of that network the balance was proven at. |
+| `signer_list`          | Object    | _(If a signer list is recorded.)_ The signer list the account set on that network. |
+| `signer_list.quorum`   | Number    | The list's `SignerQuorum`. |
+| `signer_list.signers`  | Number    | The number of entries in the list. |
+| `signer_list.ours`     | Boolean   | Whether the list names an export key (current or older, as long as it is still recorded) of a validator in the UNLReport, so the ledger can sign for the account. |
+| `signer_list.ledger_index` | Number | The ledger of that network the list was proven at. |
+| `signer_list.accounts` | Array     | _(Only with `account`.)_ The addresses of the list's signers. |
+| `keys_seq`             | Number    | _(If set.)_ The `ExportKeysSeq` the signer list was built for. |
+| `in_flight`            | Number    | The number of exports made and neither returned nor closed as failed. |
+| `exports`              | Array     | _(Only with `account`.)_ The exports in flight. See below. |
+
+Each `exports` entry:
+
+| Field                  | JSON Type | Description |
+| ---------------------- | --------- | ----------- |
+| `index`                | String    | The ledger index of the [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) that holds the export. |
+| `ticket`               | Number    | The ticket the export uses on the other network. |
+| `export_txn_id`        | String    | _(If recorded.)_ The hash of the Export transaction that made it; what `xport()` returned to the hook and what its `cbak` sees as the originating transaction ID. |
+| `txn_hash`             | String    | The transaction's hash on the other network without signatures. |
+| `remote_txn_id`        | String    | _(If recorded.)_ Its hash on the other network as signed, once its signing window has closed at quorum. |
+| `last_ledger_sequence` | Number    | _(If set.)_ The export's `LastLedgerSequence`. |
+| `hook_hash`            | String    | _(If set.)_ The hash of the hook that made the export. |
+| `signed`               | Boolean   | `true` once the export reached quorum and was sent; `false` while it still gathers signatures (see `pending` without `account`). |
+| `transaction_type` and following | | _(Only when `signed` is `true`.)_ The exported transaction's `transaction_type`, `ticket` or `sequence`, `last_ledger_sequence`, `fee` and `signatures`, as in [pending entries](#pending-entries). |
+
+### Possible Errors
+
+* Any of the [universal error types](/docs/features/http-websocket-apis/response-formatting-guide).
+* `invalidParams`: `account` is not a string or not a valid address; `limit` is not a positive integer; `marker` is not a hex string of a ledger index.
+* `lgrNotFound`: the requested ledger does not exist or is not available.
