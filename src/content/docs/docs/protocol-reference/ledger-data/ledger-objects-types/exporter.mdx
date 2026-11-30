@@ -49,14 +49,14 @@ See [Export](/docs/features/network-features/export) for the overall design.
     "TransactionIndex": 12
   },
   "ExportTickets": [
-    "0000003C32000000000000000000000000000000000000000000000000000000"
+    "0000003D31000000000000000000000000000000000000000000000000000000"
   ],
   "ExportTicketNext": 110,
   "ExportSequence": 111,
   "ImportSequence": 7,
   "ExportKeysSeq": 3,
   "Indexes": [
-    "5E8A6D0CBE0C1B7D3F2A9C4B6E1D7F8A0B3C5D7E9F1A2B4C6D8E0F1A3B5C7D9E"
+    "C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3"
   ],
   "Balance": "25000000",
   "LedgerSequence": 91234890,
@@ -108,7 +108,7 @@ An `Exporter` object has the following fields:
 
 Each element of `ExportTickets` is a 256-bit value that packs up to six ticket ranges. A range is five bytes: a big-endian UInt32 for the first ticket number, followed by a one-byte count. Ranges are packed from the front of the element and the last two bytes are zero. Ranges are sorted, do not overlap, are merged when adjacent, and are at most 255 long. Empty slots appear only at the tail, and no element is empty.
 
-For example, `0000003C32` followed by zeros is one range: 50 tickets starting at ticket 60 (`0x3C`).
+For example, `0000003D31` followed by zeros is one range: 49 tickets (`0x31`) starting at ticket 61 (`0x3D`). In the example above, ticket 60 is held by the export in flight that `Indexes` names, so it is not in the pool.
 
 ### Exporter ID Format
 

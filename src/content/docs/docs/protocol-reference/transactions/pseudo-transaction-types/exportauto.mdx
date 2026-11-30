@@ -61,7 +61,7 @@ Only these two types are allowed, and `preflight` returns `temMALFORMED` for any
 | `TicketCreate` (backstop) | `TicketCount` is `50`. `Sequence` is the exporter's `Sequence` on the other network, as the ledger last saw it, and there is no ticket. | The pool is empty. It is created once for each such `Sequence`. |
 | `SignerListSet` | `SignerQuorum` is `0` and `SignerEntries` is absent. | The export keys of the UNL changed since the account's list was built (`ExportKeysSeq` is behind), the pool holds at least 2 tickets, the list would actually change, and the ledger is one of those picked for this exporter, which come once every 4096 ledgers. |
 
-For a `SignerListSet`, the ledger builds the list as the transaction applies: one entry of weight 1 for each export signer account, and a quorum of 80% (the number of signers times 4, plus 4, divided by 5, rounded down). The old signer list signs it, so keys rotate without locking the account out. The pseudo-transaction is not applied while the `UNLReport` of the ledger is being rebuilt (`tecNO_TARGET`), so that the list is not built from the few validators reported so far.
+For a `SignerListSet`, the ledger builds the list as the transaction applies: one entry of weight 1 for each export signer account, and a quorum of 80% of the signers, rounded up. The old signer list signs it, so keys rotate without locking the account out. The pseudo-transaction is not applied while the `UNLReport` of the ledger is being rebuilt (`tecNO_TARGET`), so that the list is not built from the few validators reported so far.
 
 The engine examines each exporter once every 16 ledgers, in a slot that depends on the exporter's entry.
 

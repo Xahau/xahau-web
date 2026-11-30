@@ -19,7 +19,7 @@ For the overview of the feature, see [Export](/docs/features/network-features/ex
 
 ### Who creates an Export
 
-An `Export` is an [emitted transaction](/docs/hooks/concepts/emitted-transactions). A Hook creates it by calling [`xport`](/docs/hooks/functions/export/xport), which wraps the supplied transaction in an `Export` and emits it. Nothing is filled in on the way: the `Fee`, `LastLedgerSequence` and the other fields the Hook passes are exactly what the UNL signs. [`xport_prepare`](/docs/hooks/functions/export/xport_prepare) completes a transaction beforehand.
+An `Export` is an [emitted transaction](/docs/hooks/concepts/emitted-transactions). A Hook creates it by calling [`xport`](/docs/hooks/functions/export/xport), which wraps the supplied transaction in an `Export` and emits it. `xport` fills nothing in: the `Fee`, `LastLedgerSequence` and the other fields the Hook passes are what the UNL signs. Only the ticket, and the entries of a `SignerListSet` passed without any, are set by the ledger when the `Export` applies (see [What applying an Export does](#what-applying-an-export-does)). [`xport_prepare`](/docs/hooks/functions/export/xport_prepare) completes a transaction beforehand.
 
 An `Export` cannot be submitted by a user. It carries `EmitDetails`, and a node refuses a submitted transaction that has them; `preflight` also returns `temMALFORMED` for an `Export` without `EmitDetails`.
 
@@ -92,7 +92,7 @@ When the destination network has an ID of 1024 or below, the ledger removes `Net
 
 Only transactions that both networks read the same way can be exported. `ExportSchema` is a fixed table, and every change to it is gated behind an amendment.
 
-Every exported transaction may carry these common fields: `TransactionType`, `Flags`, `SourceTag`, `Account`, `Sequence`, `LastLedgerSequence`, `AccountTxnID`, `Fee`, `OperationLimit`, `Memos`, `SigningPubKey`, `TicketSequence`, `Signers` and `NetworkID`. Inside `Memos`, only `MemoType`, `MemoData` and `MemoFormat` are allowed. Inside `Signers`, only `Account`, `SigningPubKey` and `TxnSignature` (all required). Inside `SignerEntries`, only `Account` and `SignerWeight` (both required) and `WalletLocator`. Nothing nests deeper.
+Every exported transaction may carry these common fields: `TransactionType`, `Flags`, `SourceTag`, `Account`, `Sequence`, `LastLedgerSequence`, `AccountTxnID`, `Fee`, `OperationLimit`, `Memos`, `SigningPubKey`, `TicketSequence`, `Signers` and `NetworkID`. `Signers` is in the schema because the signed transaction carries it; the `ExportedTxn` of an `Export` must not (see above). Inside `Memos`, only `MemoType`, `MemoData` and `MemoFormat` are allowed. Inside `Signers`, only `Account`, `SigningPubKey` and `TxnSignature` (all required). Inside `SignerEntries`, only `Account` and `SignerWeight` (both required) and `WalletLocator`. Nothing nests deeper.
 
 The table lists the fields allowed in addition, with the required ones marked. Flags other than the universal flags must be listed in the Flags column.
 
@@ -130,10 +130,11 @@ The inner `Fee` is paid on the other network by the exporting account there. `xp
 
 Applying a successful `Export`, with `E` the exporting account and `D` the destination network:
 
-1. Removes the named ticket, or the next ticket, from the unused tickets in the account's [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry for `D`, and sets it as the `TicketSequence` of the `ExportedTxn`.
-2. Creates an [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry that holds the transaction, the unsigned transaction ID (`TransactionHash`), the ledger sequence (`LedgerSequence`), a copy of the signer list and its quorum, the ID of the `Export` (`ExportTxnID`) and the emitting Hook's hash (`EmitHookHash`).
-3. Creates a [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) for the ticket in the owner directory of `E`, which adds one to its `OwnerCount`. If a shadow ticket already exists for the ticket, it is pointed at this export instead.
-4. Adds the shadow ticket to the list of exports in flight (`Indexes`) of the Exporter entry. At most 256 exports can be in flight for one account on one network.
+1. If the `ExportedTxn` is a `SignerListSet` without `SignerEntries`, builds the list from the UNL's current export keys: one entry of weight 1 per key, and a quorum of 80% of them, rounded up. The account's present list signs it, so a Hook can move its account onto new keys this way. This fails with `tecNO_TARGET` while the `UNLReport` of the ledger is being rebuilt, or if the UNL has no export keys.
+2. Removes the named ticket, or the next ticket, from the unused tickets in the account's [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry for `D`, and sets it as the `TicketSequence` of the `ExportedTxn`.
+3. Creates an [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry that holds the transaction, the unsigned transaction ID (`TransactionHash`), the ledger sequence (`LedgerSequence`), a copy of the signer list and its quorum, the ID of the `Export` (`ExportTxnID`) and the emitting Hook's hash (`EmitHookHash`).
+4. Creates a [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) for the ticket in the owner directory of `E`, which adds one to its `OwnerCount`. If a shadow ticket already exists for the ticket, it is pointed at this export instead.
+5. Adds the shadow ticket to the list of exports in flight (`Indexes`) of the Exporter entry. At most 256 exports can be in flight for one account on one network.
 
 The Hook is called back through `cbak` when the export returns or fails; see [`xport`](/docs/hooks/functions/export/xport). If the `Export` itself fails to apply, the Hook that emitted it gets `cbak` with `what` set to `1`.
 
@@ -145,7 +146,7 @@ The Hook is called back through `cbak` when the export returns or fails; see [`x
 | `temINVALID_FLAG` | `Flags` has a flag other than the universal flags. |
 | `temMALFORMED` | The transaction has no `EmitDetails`, or the `ExportedTxn` fails [the requirements above](#requirements-of-the-exportedtxn). |
 | `temBAD_FEE` | The `Fee` of the `ExportedTxn` is not in drops, or it is not greater than zero. |
-| `tecNO_TARGET` | The account has no signer list on the destination network. |
+| `tecNO_TARGET` | The account has no signer list on the destination network. Or the `ExportedTxn` is a `SignerListSet` without `SignerEntries` and the UNL's export keys are not settled or are empty. |
 | `tecNO_ENTRY` | The named `TicketSequence` is not usable, or the account has no ticket it may spend. |
 | `tecINSUFF_FEE` | The inner `Fee` is below 10 drops times the fee units of the transaction. A signer list that grew after the Hook prepared the export causes this. |
 | `tecINSUFFICIENT_RESERVE` | The account cannot cover the reserve for the shadow ticket. |

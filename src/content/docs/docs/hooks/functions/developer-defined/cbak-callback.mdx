@@ -75,7 +75,7 @@ const Callback = (reserved: number) => {
 <TabItem label="C">
 | Name     | Type      | Description                                                                                                                                                                                                                                                                        |
 | -------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| reserved | uint32_t | <p>if <code>0</code>:<br />- the emittted transaction to which this callback relates was successfully accepted into a ledger.<br /><br />If <code>1</code><br />- the emitted transaction to which the callback relates was NOT successfully accepted into a ledger before it expired.</p> |
+| reserved | uint32_t | <p>if <code>0</code>:<br />- the emittted transaction to which this callback relates was successfully accepted into a ledger.<br /><br />If <code>1</code><br />- the emitted transaction to which the callback relates was NOT successfully accepted into a ledger before it expired.<br /><br />If <code>2</code><br />- the export to which the callback relates came back from the other network. See <a href="#callbacks-for-exports">Callbacks for exports</a>, where <code>1</code> also has further causes.</p> |
 </TabItem>
 
 <TabItem label="JavaScript">
