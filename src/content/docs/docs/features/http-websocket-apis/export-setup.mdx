@@ -1,0 +1,173 @@
+---
+title: export_setup
+description: >-
+  Returns the SignerListSet that an account signs and submits on another
+  network to become an exporter there.
+---
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+The `export_setup` method builds the [SignerListSet](/docs/protocol-reference/transactions/transaction-types/signerlistset) transaction that sets an account up as an [exporter](/docs/features/network-features/export) on another XRPL-protocol network. The list names the current export keys of the validators on this network's UNL, so a quorum of them can sign transactions that the account's hooks [export](/docs/hooks/functions/export/xport) to that network.
+
+The method only returns transaction JSON. It does not sign or submit anything, and it assumes no wallet or signing service.
+
+To become an exporter, the account holder:
+
+1. Calls `export_setup` on this network.
+2. Fills in `Sequence`, `Fee` and `LastLedgerSequence` on `tx_json` for the other network (any XRPL library's autofill does this), signs it with the account's key there, submits it there and waits for validation.
+3. Makes an XPOP of the validated transaction and submits an [Import](/docs/protocol-reference/transactions/transaction-types/import) here with the XPOP as `Blob`, signed by the same account. The Import records the list on this network. Where the list names the UNL's export keys, it also makes the account an exporter for that network.
+
+The same steps are returned in `instructions`. An account that is already an exporter does not repeat this when the UNL's keys change: the ledger refreshes the list itself, and a hook can also `xport()` a `SignerListSet` without `SignerEntries` to the same effect. See [Export](/docs/features/network-features/export) for the whole procedure.
+
+### Availability
+
+* Available to non-admin (user) clients.
+* The method does not check whether the Export amendment is enabled.
+
+### Request Format
+
+An example of the request format:
+
+WebSocket:
+
+```json
+{
+    "id": 1,
+    "command": "export_setup",
+    "account": "rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF",
+    "network_id": 21338
+}
+```
+
+JSON-RPC:
+
+```json
+{
+    "method": "export_setup",
+    "params": [
+        {
+            "account": "rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF",
+            "quorum": 2
+        }
+    ]
+}
+```
+
+Command line:
+
+```sh
+#Syntax: export_setup [<account> [<quorum>]]
+xahaud export_setup rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF 2
+```
+
+The command line form takes no `network_id` or `as_of`; use the JSON-RPC form for those.
+
+### Request Parameters
+
+| Field          | JSON Type        | Required? | Description |
+| -------------- | ---------------- | --------- | ----------- |
+| `account`      | String           | No        | Classic address of the account to set up. It is filled into `tx_json.Account`; if omitted, `tx_json` has no `Account` and the caller supplies it. |
+| `network_id`   | Number           | No        | The network the list is for (non-negative integer). Default: the network of the only import VL key trusted here, if exactly one is trusted; otherwise `0`, the XRPL. This is the same default an export uses when a hook names no network (see `default_network_id` in [export_info](/docs/features/http-websocket-apis/export-info)). |
+| `quorum`       | Number           | No        | The list's `SignerQuorum`. Default: 80% of the number of signers, rounded up. Must be at least 1 and at most the number of signers. |
+| `as_of`        | Number           | No        | Seconds since the Ripple Epoch (non-negative integer). Use each validator's newest export key recorded at or before this time. Default: the current keys. |
+| `ledger_hash`  | String           | No        | A 20-byte hex string for the ledger version to use. |
+| `ledger_index` | String or Number | No        | The ledger index of the ledger to use, or a shortcut string such as `validated`, `closed` or `current`. Default `current`. |
+
+### Response Format
+
+An example of a successful response:
+
+```json
+{
+    "result": {
+        "export_keys_seq": 3,
+        "tx_json": {
+            "TransactionType": "SignerListSet",
+            "Account": "rhbbZSmFxQUq33HQCU3qwSnFdeZNKQ5oQF",
+            "SignerQuorum": 2,
+            "OperationLimit": 21337,
+            "NetworkID": 21338,
+            "SignerEntries": [
+                {
+                    "SignerEntry": {
+                        "Account": "rUe8xKLY6EG1T2cbXZw4uDVHJkfa8qRXFy",
+                        "SignerWeight": 1
+                    }
+                },
+                {
+                    "SignerEntry": {
+                        "Account": "rKm3e2sXfH1QxGZ5vWbS9uTnZ7pYcJdA4L",
+                        "SignerWeight": 1
+                    }
+                }
+            ]
+        },
+        "signers": [
+            {
+                "validator": "nHBoJCE3wPgkTcrNPMHyTJFQ2t77EyCAqcBRspFCpL6JhwCm94VZ",
+                "export_key": "ED3B7C2A56E0F1C93D1B2C7E1A4D6F8B09C5E2A7D41F83B6C0E92A5D7F18B34C6A",
+                "close_time": 786700123,
+                "account": "rUe8xKLY6EG1T2cbXZw4uDVHJkfa8qRXFy"
+            },
+            {
+                "validator": "nHUVv4g47bFMySAZFUKVaXUYEmfiUExSoY4FzwXULNwJRzju4XnQ",
+                "export_key": "ED91A4C0D7B2E83F5A6C1D09E4B7F2A38C5D6E1F0A9B27C4D83E5F6A1B0C9D8E7F",
+                "close_time": 786712456,
+                "account": "rKm3e2sXfH1QxGZ5vWbS9uTnZ7pYcJdA4L"
+            }
+        ],
+        "network_id": 21338,
+        "instructions": [
+            "Submit tx_json on network 21338 from the account it is for. ...",
+            "Make an XPOP of the validated transaction ...",
+            "Submit an Import here with that XPOP as Blob, signed by the same account: ...",
+            "Repeat when export_keys_seq changes; while the account is an exporter the ledger does this refresh itself.",
+            "Know what this changes there. ..."
+        ],
+        "ledger_current_index": 7261101,
+        "validated": false
+    }
+}
+```
+
+The response also carries the usual ledger fields (`ledger_hash` and `ledger_index`, or `ledger_current_index`, and `validated`) for the ledger that was used. The `instructions` strings are shortened above.
+
+### Response Fields
+
+| Field             | JSON Type | Description |
+| ----------------- | --------- | ----------- |
+| `tx_json`         | Object    | The `SignerListSet`, complete except `Sequence`, `Fee` and `LastLedgerSequence`, which autofill supplies from the other network, and `Account` when the request gave none. |
+| `signers`         | Array     | The export keys the list contains, one per validator, in the same order as `tx_json.SignerEntries`. |
+| `network_id`      | Number    | The network `tx_json` is for. |
+| `export_keys_seq` | Number    | The UNLReport's `ExportKeysSeq` in the ledger used (0 if there is no UNLReport). The list needs updating when this changes. |
+| `instructions`    | Array     | Strings: the steps to submit `tx_json` on the other network, make its XPOP, import it here and keep the list current, and what the list does and does not change for the account there. |
+
+`tx_json` fields:
+
+| Field             | JSON Type | Description |
+| ----------------- | --------- | ----------- |
+| `TransactionType` | String    | Always `SignerListSet`. |
+| `Account`         | String    | The `account` of the request, if given. |
+| `SignerQuorum`    | Number    | The `quorum` of the request or its default. |
+| `OperationLimit`  | Number    | The network ID of this server. The XPOP of the transaction can then be imported here. |
+| `NetworkID`       | Number    | Present only when `network_id` is above 1024, which requires it on the transaction. Equal to `network_id`. |
+| `SignerEntries`   | Array     | One `SignerEntry` per signer, with the signer's `Account` (the address derived from its export key) and a `SignerWeight` of `1`. |
+
+`signers` entries:
+
+| Field        | JSON Type | Description |
+| ------------ | --------- | ----------- |
+| `validator`  | String    | The validator's master public key in base58 node-public format. |
+| `export_key` | String    | The validator's export key, as hex. |
+| `close_time` | Number    | The close time, in seconds since the Ripple Epoch, at which that key was recorded. |
+| `account`    | String    | The address derived from `export_key`. |
+
+### Possible Errors
+
+* Any of the [universal error types](/docs/features/http-websocket-apis/response-formatting-guide).
+* `invalidParams`: `account` is not a string or not a valid address; `as_of` or `network_id` is not a non-negative integer; `quorum` is not a positive integer or is larger than the number of signers.
+* `objectNotFound`: no validator has an export key recorded at the requested time (`No export keys for the requested time.`).
+* `lgrNotFound`: the requested ledger does not exist or is not available.

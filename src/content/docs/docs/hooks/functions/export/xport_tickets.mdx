@@ -1,0 +1,50 @@
+---
+title: xport_tickets
+description: Returns the number of unused tickets the Hook account holds on another network.
+---
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+### Concepts
+
+See [Export](/docs/features/network-features/export).
+
+### Behaviour
+
+* Returns the number of unused tickets in the Hook account's ticket pool on the network `network_id`, read from the account's [`Exporter`](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry for that network.
+* `network_id` is the `NetworkID` of the other network. `0` is the XRPL.
+* Each export uses one ticket. The last ticket in the pool is reserved for the ledger's own use, so a Hook can export only while the pool holds at least two (see [`xport()`](/docs/hooks/functions/export/xport)).
+* The ledger keeps the pool filled. A Hook does not create tickets.
+* Use [`xport_ticket()`](/docs/hooks/functions/export/xport_ticket) to read an individual ticket.
+
+### Definition
+
+```c
+int64_t xport_tickets (
+    uint32_t network_id
+);
+```
+
+### Example
+
+```c
+int64_t n = xport_tickets(0);
+if (n < 2)
+    rollback(SBUF("No export ticket available"), n);
+```
+
+### Parameters
+
+| Name         | Type     | Description                                                  |
+| ------------ | -------- | ------------------------------------------------------------ |
+| `network_id` | uint32_t | The `NetworkID` of the other network. `0` for the XRPL.      |
+
+### Return Code
+
+| Type    | Description |
+| ------- | ----------- |
+| int64_t | <p>On success, the number of unused tickets, which may be `0`.<br /><br />If negative, an error:<br />`DOESNT_EXIST`<br />- The Hook account has no `Exporter` entry for that network.</p> |

@@ -39,6 +39,8 @@ A `UNLReport` object has the following fields:
 | `PreviousTxnLgrSeq` | Number    | UInt32              | Yes       | The index of the ledger that contains the transaction that most recently modified this object.                                                      |
 | `ImportVLKeys`      | Array     | Array               | No        | An array of objects, each representing a validator key that has been imported. Each object has a `PublicKey` field and an optional `Account` field. |
 | `ActiveValidators`  | Array     | Array               | No        | An array of objects, each representing an active validator. Each object has a `PublicKey` field and an optional `Account` field.                    |
+| `LedgerSequence`    | Number    | UInt32              | No        | The index of the ledger of the last `ActiveValidators` or `ImportVLKeys` report. It decides when those arrays are reset. Export key reports also modify this object, so `PreviousTxnLgrSeq` can no longer serve for that. _(Added by the [Export amendment][].)_ |
+| `ExportKeysSeq`     | Number    | UInt32              | No        | A counter that increases by one whenever a validator's export key is recorded in its account's [`ExportKeys`](/docs/protocol-reference/ledger-data/ledger-objects-types/accountroot). Exporters compare it with their own [`ExportKeysSeq`](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) to learn that their signer list on the remote network needs updating. _(Added by the [Export amendment][].)_ |
 
 ### ImportVLKey Fields
 

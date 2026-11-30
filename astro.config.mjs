@@ -348,6 +348,11 @@ export default defineConfig({
                   },
                 },
                 {
+                  label: 'Export',
+                  collapsed: true,
+                  autogenerate: { directory: 'docs/hooks/functions/export' },
+                },
+                {
                   label: 'Float',
                   collapsed: true,
                   autogenerate: { directory: 'docs/hooks/functions/float' },

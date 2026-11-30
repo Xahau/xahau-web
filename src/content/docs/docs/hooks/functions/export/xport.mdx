@@ -1,0 +1,82 @@
+---
+title: xport
+description: Exports a transaction for another XRPL-protocol network, to be multisigned by the UNL on behalf of the Hook account.
+---
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+### Concepts
+
+See [Export](/docs/features/network-features/export).
+
+### Behaviour
+
+* Reads a complete serialized transaction for another network from `read_ptr`/`read_len`, wraps it in an [`Export`](/docs/protocol-reference/transactions/transaction-types/export) transaction and emits that transaction, as [`emit()`](/docs/hooks/functions/emitted-transaction/emit) would.
+* Nothing is filled in. The transaction that is signed is the one the Hook passes. Use [`xport_prepare()`](/docs/hooks/functions/export/xport_prepare) to complete a transaction first.
+* The transaction must be one that both networks read the same way, as listed in the export schema (`NOT_EXPORTABLE` otherwise), and it must be complete (`INVALID_ARGUMENT` otherwise). To be complete it must:
+  * have `Account` equal to the Hook account;
+  * have an empty `SigningPubKey`, `Sequence` of `0`, and none of `TxnSignature`, `Signers` or `EmitDetails`;
+  * have `OperationLimit` equal to the `NetworkID` of the network the Hook runs on;
+  * have a `NetworkID` (the destination) that is not the network the Hook runs on;
+  * have a `Fee` that is a positive amount of XRP drops.
+* The destination network is the `NetworkID` of the exported transaction. If the field is absent, the destination is the XRPL (`0`). The field is kept until the `Export` transaction applies, which records the destination and removes the field again for network IDs of `1024` and below.
+* The transaction is assigned a `TicketSequence` from the Hook account's ticket pool on the destination network when the `Export` transaction applies, one ledger after the Hook runs. A Hook may instead set `TicketSequence` itself. The ticket must be one the ledger knows of on that network: a ticket in the pool, or one held by an export of the same account that is still in flight, which the new export replaces.
+* `xport()` tells the Hook now if there is no ticket it may use (`NO_TICKET`). The pool's last ticket is reserved for the ledger's own use, so the pool must hold at least two tickets. If the account has no [`Exporter`](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry for the destination and the Hook names a ticket, this check is skipped and the export is refused later, when it applies, for want of a signer list.
+* The call consumes one emission: `etxn_reserve()` must have been called with a count that covers it, and `HookCanEmit` must allow the `Export` transaction type.
+* The result is reported to the Hook's [`cbak`](/docs/hooks/functions/developer-defined/cbak-callback) function once per export. The id written to `write_ptr` is the value `otxn_id()` returns there.
+
+### Definition
+
+```c
+int64_t xport (
+    uint32_t write_ptr,
+    uint32_t write_len,
+    uint32_t read_ptr,
+    uint32_t read_len
+);
+```
+
+### Example
+
+```c
+etxn_reserve(1);
+
+// Prepare the export, then hand the result to xport() unchanged.
+// tx holds a partial Payment for the destination network (TransactionType,
+// Destination, Amount and the NetworkID of that network).
+uint8_t tx[256];
+int64_t tx_len = /* size of tx */;
+
+uint8_t prepared[512];
+int64_t prepared_len = xport_prepare(SBUF(prepared), tx, tx_len);
+if (prepared_len < 0)
+    rollback(SBUF("Export prepare failed"), prepared_len);
+
+uint8_t export_id[32];
+int64_t r = xport(SBUF(export_id), prepared, prepared_len);
+if (r == NO_TICKET)
+    rollback(SBUF("No export ticket available"), r);
+if (r != 32)
+    rollback(SBUF("Export failed"), r);
+
+accept(SBUF("Exported"), 0);
+```
+
+### Parameters
+
+| Name        | Type     | Description                                                                              |
+| ----------- | -------- | ---------------------------------------------------------------------------------------- |
+| `write_ptr` | uint32_t | Pointer to a buffer to write the 32 byte id of the emitted `Export` transaction to.      |
+| `write_len` | uint32_t | Size of the write buffer. Must be at least `32`.                                         |
+| `read_ptr`  | uint32_t | Pointer to the complete serialized transaction for the other network.                    |
+| `read_len`  | uint32_t | Length of that transaction.                                                              |
+
+### Return Code
+
+| Type    | Description |
+| ------- | ----------- |
+| int64_t | <p>On success, `32`: the id of the emitted `Export` transaction was written to `write_ptr`.<br /><br />If negative, an error:<br />`OUT_OF_BOUNDS`<br />- The read or write buffer lies outside Hook memory.<br /><br />`TOO_SMALL`<br />- `write_len` is less than `32`.<br /><br />`INVALID_ARGUMENT`<br />- The blob is not a serialized transaction, a required field of its type is missing, or the transaction is not complete as described above.<br /><br />`NOT_EXPORTABLE`<br />- The transaction type or one of its fields is not allowed by the export schema, which lists only transactions that both networks read the same way.<br /><br />`PREREQUISITE_NOT_MET`<br />- `etxn_reserve()` has not been called.<br /><br />`NO_TICKET`<br />- The Hook account has no ticket it may use on the destination network: the pool holds fewer than two tickets, or the ticket the Hook named is not one the ledger knows of.<br /><br />`TOO_MANY_EMITTED_TXN`, `EMISSION_FAILURE`, `INTERNAL_ERROR`<br />- As for [`emit()`](/docs/hooks/functions/emitted-transaction/emit) and [`prepare()`](/docs/hooks/functions/emitted-transaction/prepare), which `xport()` applies to the `Export` transaction. For example, the Hook has emitted as many transactions as it reserved, or `HookCanEmit` does not allow `Export`.</p> |

@@ -14,6 +14,18 @@ import { Tabs, TabItem, LinkButton } from '@astrojs/starlight/components';
 * State changes and further emit calls can be made from cbak but it cannot `rollback` a transaction.
 * When cbak is executed the emitted transaction to which the callback relates is now the originating transaction.
 
+#### Callbacks for exports
+
+_(Added by the [Export amendment][].)_
+
+* A Hook that calls [`xport()`](/docs/hooks/functions/export/xport) receives one `cbak` call per export, when the result is known.
+* `otxn_id()` returns the id of the `Export` transaction that `xport()` wrote to its `write_ptr`. `otxn_id(1)` returns the id of the transaction that brought the news (for example an `Import` or an `ExportFinal`).
+* `what` is `2` if the export itself came back from the other network, or `1` if it did not: the `Export` transaction failed to apply, the export closed below quorum, it expired, or something else used its ticket. `0` is not passed for an export.
+* [`xpop_slot()`](/docs/hooks/functions/slot/xpop_slot) can be used only when the transaction that brought the news is an `Import`, which is the case for `what` of `2`. It then returns the exported transaction and its metadata as proven by the other network.
+* An export that applies and closes at quorum causes no call. The Hook is called only with the final result.
+* `what` of `1` also arrives in an `Import` when something other than the export used its ticket. `xpop_slot()` then returns that other transaction, not the export.
+* The call happens only if the Hook defines `cbak`.
+
 ### Definition
 
 <Tabs>

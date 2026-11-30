@@ -1,0 +1,114 @@
+---
+title: ExportedTxn
+description: A pending export under the Export feature - a transaction for another network that is gathering validator signatures.
+---
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+An `ExportedTxn` object is a pending export: a transaction for another network that the UNL is multisigning on behalf of an account. It holds the transaction, the signatures gathered so far in its `Signers` array, and a copy of the exporting account's signer list on the remote network as it was when the export was created.
+
+See [Export](/docs/features/network-features/export) for the overall design.
+
+### Lifecycle
+
+* **Creation.** An [Export](/docs/protocol-reference/transactions/transaction-types/export) transaction (emitted by a Hook through [xport](/docs/hooks/functions/export/xport)) or an automatic [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto) pseudo-transaction creates the object when it applies. The same transaction also creates or updates the account's [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) for the ticket the export uses.
+* **Signing.** Each validator that holds a listed export key applies an [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign) transaction, which adds one signature to the `Signers` array of `ExportedTxn`. The signers are kept sorted by account.
+* **Deletion.** Four ledgers after creation, an [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal) pseudo-transaction deletes the object. The deleted node in the transaction metadata is the result: at or above quorum the signed transaction is moved to the shadow ticket for relays to send; below quorum the ticket returns to the pool and the Hook that made the export is called back.
+
+An `ExportedTxn` is not in an owner directory and does not count toward any owner reserve. It does not block [AccountDelete](/docs/protocol-reference/transactions/transaction-types/accountdelete).
+
+### Example JSON
+
+```json
+{
+  "LedgerEntryType": "ExportedTxn",
+  "Flags": 0,
+  "Owner": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+  "RemoteNetworkID": 0,
+  "ExportedTxn": {
+    "TransactionType": "Payment",
+    "Account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+    "Destination": "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh",
+    "Amount": "1000000",
+    "Fee": "60",
+    "Sequence": 0,
+    "TicketSequence": 60,
+    "OperationLimit": 21337,
+    "LastLedgerSequence": 91234800,
+    "SigningPubKey": "",
+    "Signers": [
+      {
+        "Signer": {
+          "Account": "rUn84CUYbNjRoTQ6mSW7BVJPSVJNLb1QLo",
+          "SigningPubKey": "EDA1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90",
+          "TxnSignature": "7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F"
+        }
+      }
+    ]
+  },
+  "TransactionHash": "9C3B0E5A7D1F4826B0A93E5C7D2F1846A0B3C5E7D9F1A2B4C6D8E0F1A3B5C7D9",
+  "LedgerSequence": 6,
+  "SignerQuorum": 4,
+  "SignerEntries": [
+    {
+      "SignerEntry": {
+        "Account": "rUn84CUYbNjRoTQ6mSW7BVJPSVJNLb1QLo",
+        "SignerWeight": 1
+      }
+    }
+  ],
+  "EmitHookHash": "A1B2C3D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8F90",
+  "ExportTxnID": "5463C6E08862A1FAE5EDAC12D70ADB16546A1F674930521295BC082494B62924",
+  "index": "7B2E5A0C11D4F690000000069C3B0E5A7D1F4826B0A93E5C7D2F1846A0B3C5E7"
+}
+```
+
+The example shows a single signer for brevity. A real list holds one entry per validator, and `SignerQuorum` is 80% of the signers, rounded up.
+
+### Fields
+
+An `ExportedTxn` object has the following fields:
+
+| Field             | JSON Type | [Internal Type][] | Required? | Description |
+| ----------------- | --------- | ----------------- | --------- | ----------- |
+| `LedgerEntryType` | String    | UInt16            | Yes       | The value `0x0058`, mapped to the string `ExportedTxn`, indicates that this object is an ExportedTxn object. |
+| `Flags`           | Number    | UInt32            | Yes       | A bit-map of boolean flags. No flags are defined for the `ExportedTxn` object type, so this value is always `0`. |
+| `Owner`           | String    | AccountID         | Yes       | The exporting account. Signatures and the result are attributed to it in transaction metadata. |
+| `RemoteNetworkID` | Number    | UInt32            | Yes       | The Network ID of the network the transaction is for. `0` is the XRP Ledger. |
+| `ExportedTxn`     | Object    | Object            | Yes       | The transaction to be signed, in the format of the remote network. It is unsigned (empty `SigningPubKey`), has `Sequence` `0` unless it is the ledger's backstop `TicketCreate`, and carries this network's Network ID in `OperationLimit`. Its `Signers` array holds the signatures gathered so far. |
+| `TransactionHash` | String    | Hash256           | Yes       | The ID the transaction has on the remote network without its signatures. Every quorum of signatures gives a different signed ID, so this is what identifies the export when its result comes back. |
+| `LedgerSequence`  | Number    | UInt32            | Yes       | The index of the ledger in which the Export transaction applied and created this object. |
+| `SignerEntries`   | Array     | Array             | Yes       | A copy of the exporter's signer list entries on the remote network as of creation, each a `SignerEntry` object with `Account` and `SignerWeight`. |
+| `SignerQuorum`    | Number    | UInt32            | Yes       | The quorum of that signer list. The export succeeds if the weight of its signatures reaches this value when it is finalized. |
+| `EmitHookHash`    | String    | Hash256           | No        | The hash of the Hook to call back when the export closes below quorum. Absent for exports the ledger makes for itself. |
+| `ExportTxnID`     | String    | Hash256           | No        | The ID of the Export transaction that made this object. It is the `otxn_id` that the Hook sees in its callback. |
+
+### ExportedTxn ID Format
+
+The ID of an `ExportedTxn` object is built like the ID of a [Cron](/docs/protocol-reference/ledger-data/ledger-objects-types/cron) object, in three fixed-size parts rather than as a single hash:
+
+* The first 8 bytes of the [SHA-512Half][] of the ExportedTxn space key (`0x0058`)
+* The `LedgerSequence`, as a 4-byte big-endian integer
+* The first 20 bytes of the `TransactionHash`
+
+Because the ledger sequence is in the key, pending exports sort by creation ledger.
+
+### Fetching with ledger_entry
+
+Use the `exported_txn` field of the `ledger_entry` method, either as the object ID or by the ledger the Export applied in (`seq`) and the transaction ID without signatures (`transaction_hash`):
+
+```json
+{
+  "command": "ledger_entry",
+  "exported_txn": {
+    "seq": 6,
+    "transaction_hash": "9C3B0E5A7D1F4826B0A93E5C7D2F1846A0B3C5E7D9F1A2B4C6D8E0F1A3B5C7D9"
+  },
+  "ledger_index": "validated"
+}
+```
+
+Because the object is deleted a few ledgers after it is created, fetch it from the current or a recent ledger, or read the result from the deleted node in the ExportFinal metadata.

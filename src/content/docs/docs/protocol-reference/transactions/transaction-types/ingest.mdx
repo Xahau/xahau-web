@@ -1,0 +1,133 @@
+---
+title: Ingest
+description: >-
+  An Ingest transaction carries an XPOF, a proof of what transactions on another
+  network pay in fees. Anyone may submit it. It updates the fee unit that
+  exports to that network are priced by.
+---
+\[[Source](https://github.com/Xahau/xahaud/blob/export_v2/src/xrpld/app/tx/detail/Ingest.cpp)]
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+An `Ingest` transaction carries an XPOF (proof of fees): a proof of the transaction fees paid in one ledger of another XRPL-protocol network. The proof is built from the validations of that network's UNL, so it needs no sender. Applying it records the latest ledger proven for the network, and the median fee per signature in it, in an [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee) entry. [`xport_prepare`](/docs/hooks/functions/export/xport_prepare) prices exports to that network by the fee unit that entry holds, and the ledger it records is the clock by which exports expire.
+
+An `Ingest` has no account: `Account` is the zero account, and the transaction is unsigned, unsequenced and free. The XPOF takes the place of the signature, and the proof is checked where a signature would be. Anyone who holds a proof may submit it. Servers that have an [`[export_relay]`](/docs/infrastructure/advanced-configuration#export-relays-export_relay) section fetch and submit proofs themselves.
+
+`Ingest` is not a pseudo-transaction: it comes from outside the network and is relayed. It applies like one, however. Nobody is charged, no sequence number is used, and no Hook runs.
+
+### Example
+
+```json
+{
+  "TransactionType": "Ingest",
+  "Account": "rrrrrrrrrrrrrrrrrrrrrhoLvTp",
+  "Fee": "0",
+  "Sequence": 0,
+  "SigningPubKey": "",
+  "NetworkID": 21337,
+  "RemoteNetworkID": 0,
+  "LedgerSequence": 98765432,
+  "TransactionCount": 312,
+  "Blob": "7B226C6564676572223A7B2261..."
+}
+```
+
+`NetworkID` is present only on networks with an ID above 1024. `Blob` is shortened here; it holds the whole XPOF as hex.
+
+### Fields
+
+| Field | JSON Type | \[Internal Type]\[] | Required? | Description |
+| ----- | --------- | ------------------- | --------- | ----------- |
+| `RemoteNetworkID` | Number | UInt32 | Yes | The `NetworkID` of the network the proof is for. |
+| `LedgerSequence` | Number | UInt32 | Yes | The index of the ledger the proof is for. It must be the index that the XPOF itself states. |
+| `TransactionCount` | Number | UInt32 | Yes | The number of leaves, that is transactions, that the XPOF counts in the transaction tree of the ledger. It must be the count the XPOF itself arrives at. |
+| `Blob` | String | Blob | Yes | The XPOF, as hex. At most 524288 bytes (512 KiB). |
+
+`LedgerSequence` and `TransactionCount` repeat what the XPOF says, so that they can be compared without parsing it.
+
+### Common Fields
+
+The envelope is exactly one transaction. `preflight` returns `temMALFORMED` unless the transaction is, byte for byte, what is built from its own four fields:
+
+| Field | Value |
+| ----- | ----- |
+| `Account` | `rrrrrrrrrrrrrrrrrrrrrhoLvTp` (`ACCOUNT_ZERO`) |
+| `Fee` | `0` |
+| `Sequence` | `0` |
+| `SigningPubKey` | `""` (empty string) |
+| `NetworkID` | The network's own ID, present only if it is above 1024 |
+
+There is no `Flags`, no signature and no other field. This stops the free transaction from being used to store other data, and stops one proof from having more than one transaction ID.
+
+### The XPOF
+
+An XPOF is an XPOP without a transaction: it proves one ledger of the other network and what its transactions paid. Its `Blob` is the JSON text below, as UTF-8, with these keys:
+
+| Key | Content |
+| --- | ------- |
+| `ledger` | The ledger header as an object with `index`, `coins` (a decimal string), `phash`, `txroot`, `acroot`, `pclose`, `close`, `cres` and `flags`. `cres` and `flags` must fit in one byte. |
+| `parent` | The header of the parent ledger, 118 bytes, as hex. |
+| `validation` | An object with `data` (the validations of the ledger, keyed by the validator's node public key, each as hex) and `unl` (the validator list: `public_key`, `manifest`, `blob`, `signature` and `version`, which is always `1`). |
+| `tree` | Every inner node of the transaction tree of the ledger, in the SHAMap wire format, as hex. Of the leaves only the hashes are present, as child hashes of these nodes. |
+| `samples` | An array of 8 objects, each with `blob` (a transaction) and `meta` (its metadata), as hex. They are the transactions at the 8 leaves that the ledger hash selects. |
+
+The proof is checked in these steps. Any failure makes the proof invalid.
+
+1. The ledger header hashes to the ledger hash, and the parent header, 118 bytes, hashes to `phash`. The parent's index is one less, and its `coins` is not less than that of the ledger. What the transactions of the ledger burned is the difference of the two `coins` values.
+2. The validator list is signed by the publisher's manifest and signing key. The quorum is 80% of the listed validators, rounded down, and at least 1.
+3. Every validation in `data` must count: it parses and verifies, is for this ledger, comes from a key on the list, and is not a duplicate. At least a quorum of validations must be present.
+4. Every node in `tree` is used once, and all of them hang off `txroot`. A child hash that is not among the nodes is a leaf. The number of leaves is the transaction count of the proof. A proof that leaves an inner node out only counts fewer leaves, so the count is a lower bound.
+5. For each of the 8 samples, the ledger hash and the sample number pick one leaf by descending from `txroot`. `samples` must hold exactly those transactions, each hashing to its leaf. Every inner node on the way to them must be given.
+6. For each sample, the fee unit is the `Fee` divided by one plus its number of `Signers`, and at least 10 drops. The median of the 8 values (the value at index 4 when sorted) is what the proof records.
+7. The `Blob` is in canonical form: it is exactly the JSON text that is built from what was verified, with sorted keys and no whitespace, hex in upper case, base64 padded and unbroken, validations keyed by node public key, and tree nodes in ascending order of hash. There is only one valid byte sequence for what an XPOF proves.
+
+The public key that signs the validator list must be one that [Import](/docs/protocol-reference/transactions/transaction-types/import) trusts for `RemoteNetworkID`, either from `[import_vl_keys]` in the configuration or from the `ImportVLKeys` of the [UNLReport](/docs/protocol-reference/ledger-data/ledger-objects-types/unl-report), and the list must be in date.
+
+### Rate limit and ordering
+
+A network's record is taken at most once per 60 seconds of this network's own clock, and only from a ledger that is newer than the one already recorded. The clock is the parent close time of the ledger the `Ingest` is applied to.
+
+When several proofs are offered for the same minute, the one that counts the most leaves wins: a leaf count cannot be inflated, so that proof leaves the least out. A closed ledger applies its `Ingest` transactions by decreasing `TransactionCount`, so the fullest valid proof lands and the others are refused. Until a ledger closes, an open ledger replaces the recorded proof by one that counts strictly more leaves.
+
+An `Ingest` is not queued: it is applied directly or not at all, and a node does not keep it for retry. A proof that was refused only for coming too soon must be submitted again later.
+
+### What applying an Ingest does
+
+Applying an `Ingest` creates or updates the [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee) entry for `RemoteNetworkID`:
+
+| Field of the entry | Value |
+| ------------------ | ----- |
+| `RemoteNetworkID` | `RemoteNetworkID` of the transaction |
+| `LedgerSequence` | The index of the proven ledger |
+| `TransactionCount` | The leaves counted in the proof |
+| `BurnedDrops` | What the transactions of the proven ledger burned, in drops |
+| `SampleFee` | The median fee per signature of the 8 samples, in drops |
+| `ParentCloseTime` | The parent close time, on this network's clock, of the ledger the `Ingest` was applied to |
+| `ExportFeeUnit` | The fee unit, in drops per signature. When the entry is created it is the median. A later sample, taken at a later time, folds the previous `SampleFee` into it by eighths: `max(10, (7 × unit + previous SampleFee) / 8)`. It is never below 10 drops. A fuller proof that replaces one recorded in the same ledger folds nothing. |
+
+### Error cases
+
+| Result | Condition |
+| ------ | --------- |
+| `temDISABLED` | The Export amendment is not enabled. |
+| `temMALFORMED` | The transaction is not the canonical envelope, or the proof does not verify: the `Blob` is over 524288 bytes, is not a valid XPOF in canonical form, or does not match `LedgerSequence` and `TransactionCount`. |
+| `tefALREADY` | The record for `RemoteNetworkID` was taken less than 60 seconds ago on this network's clock. Or the record was taken in this same ledger, and `TransactionCount` is not greater than the recorded count, or `LedgerSequence` is lower than the recorded ledger. |
+| `tefPAST_SEQ` | At least 60 seconds have passed, but `LedgerSequence` is not greater than the recorded one. |
+| `tefFAILURE` | The validator list is not yet in effect or has expired on this network's clock. This is not `temMALFORMED`, so a node that sees the proof too early does not remember it as bad. |
+| `tefPAST_IMPORT_VL_SEQ` | The validator list has a lower sequence than one already used by an Import with the same publisher key. |
+| `telIMPORT_VL_KEY_NOT_RECOGNISED` | The publisher key of the validator list is not trusted for `RemoteNetworkID`. |
+| `tefINTERNAL` | The proof no longer parses when the transaction applies. |
+
+Preflight also returns the usual `NetworkID` errors (`telNETWORK_ID_MAKES_TX_NON_CANONICAL`, `telREQUIRES_NETWORK_ID`, `telWRONG_NETWORK`) for the `NetworkID` of the transaction.
+
+### Related
+
+* [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee): The entry that records the proof
+* [`xport_fee`](/docs/hooks/functions/export/xport_fee): Reads the entry from a Hook
+* [`xport_prepare`](/docs/hooks/functions/export/xport_prepare): Prices an export by the fee unit
+* [Export](/docs/protocol-reference/transactions/transaction-types/export): The transaction priced by it
+* [Export relays](/docs/infrastructure/advanced-configuration#export-relays-export_relay): Servers that submit proofs

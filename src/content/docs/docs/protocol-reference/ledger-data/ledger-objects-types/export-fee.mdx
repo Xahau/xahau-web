@@ -1,0 +1,82 @@
+---
+title: ExportFee
+description: A per-network ledger entry that records what transactions on another network pay, as proven by Ingest transactions.
+---
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+An `ExportFee` object records what transactions on another network pay, as proven by [Ingest](/docs/protocol-reference/transactions/transaction-types/ingest) transactions. There is one per remote network. It prices exports: `ExportFeeUnit` is the number of drops per signature that [xport_prepare](/docs/hooks/functions/export/xport_prepare) uses to set the `Fee` of an export that does not set one. It also acts as a clock for the remote network, since `LedgerSequence` is the latest ledger proven there, and exports expire against it.
+
+A Hook reads these values with [xport_fee](/docs/hooks/functions/export/xport_fee).
+
+See [Export](/docs/features/network-features/export) for the overall design.
+
+### Lifecycle
+
+* **Creation.** The first accepted `Ingest` transaction for a remote network creates the object, with `ExportFeeUnit` set to the median of the proven ledger.
+* **Updates.** Each later `Ingest` for that network updates it, provided the proof is for a strictly newer ledger and at least 60 seconds of this network's parent close time have passed since the last record. Within one ledger, a proof that counts strictly more transaction leaves replaces the one already recorded.
+* **Fee unit.** When a newer sample arrives, the previously recorded `SampleFee` is folded into `ExportFeeUnit`: the new unit is `(7 * ExportFeeUnit + SampleFee) / 8` using integer division, and never below 10 drops (the XRP Ledger reference fee). The unit therefore trails the record by one sample.
+* **Deletion.** No transaction deletes an `ExportFee`.
+
+The object is not owned by any account, is not in an owner directory, and does not affect any reserve or [AccountDelete](/docs/protocol-reference/transactions/transaction-types/accountdelete).
+
+### Example JSON
+
+```json
+{
+  "LedgerEntryType": "ExportFee",
+  "Flags": 0,
+  "RemoteNetworkID": 0,
+  "ExportFeeUnit": 10,
+  "LedgerSequence": 91234567,
+  "TransactionCount": 143,
+  "BurnedDrops": "1820",
+  "SampleFee": 12,
+  "ParentCloseTime": 816348759,
+  "PreviousTxnID": "5463C6E08862A1FAE5EDAC12D70ADB16546A1F674930521295BC082494B62924",
+  "PreviousTxnLgrSeq": 6,
+  "index": "D3E4F5061728394A5B6C7D8E9FA0B1C2D3E4F5061728394A5B6C7D8E9FA0B1C2"
+}
+```
+
+### Fields
+
+An `ExportFee` object has the following fields:
+
+| Field               | JSON Type | [Internal Type][] | Required? | Description |
+| ------------------- | --------- | ----------------- | --------- | ----------- |
+| `LedgerEntryType`   | String    | UInt16            | Yes       | The value `0x005A`, mapped to the string `ExportFee`, indicates that this object is an ExportFee object. |
+| `Flags`             | Number    | UInt32            | Yes       | A bit-map of boolean flags. No flags are defined for the `ExportFee` object type, so this value is always `0`. |
+| `RemoteNetworkID`   | Number    | UInt32            | Yes       | The Network ID of the network this record is for. `0` is the XRP Ledger. |
+| `ExportFeeUnit`     | Number    | UInt32            | Yes       | The drops per signature that `xport_prepare` prices an export by when a Hook sets no `Fee`. |
+| `LedgerSequence`    | Number    | UInt32            | Yes       | The index of the latest ledger proven on the remote network. Exports with a `LastLedgerSequence` expire by this clock. |
+| `TransactionCount`  | Number    | UInt32            | Yes       | The number of transaction leaves the proof counted. A lower bound on the number of transactions in the ledger. A rival proof offered in the same ledger must count more to take its place. |
+| `BurnedDrops`       | String    | UInt64            | Yes       | The drops that the transactions of the proven ledger burned, taken as the difference in total coins between that ledger and its parent. |
+| `SampleFee`         | Number    | UInt32            | Yes       | The median fee per signature, in drops, among a sample of 8 transactions of the proven ledger chosen by the ledger's own hash. |
+| `ParentCloseTime`   | Number    | UInt32            | Yes       | This network's parent close time, in seconds since the Ripple Epoch, when the record was taken. The next record is spaced from it. |
+| `PreviousTxnID`     | String    | Hash256           | Yes       | The identifying hash of the transaction that most recently modified this object. |
+| `PreviousTxnLgrSeq` | Number    | UInt32            | Yes       | The [index of the ledger][ledger index] that contains the transaction that most recently modified this object. |
+
+### ExportFee ID Format
+
+The ID of an `ExportFee` object is the [SHA-512Half][] of the following values, concatenated in order:
+
+* The ExportFee space key (`0x005A`)
+* The `RemoteNetworkID`, as a 4-byte big-endian integer
+
+### Fetching with ledger_entry
+
+Use the `export_fee` field of the `ledger_entry` method, either as the object ID or by network:
+
+```json
+{
+  "command": "ledger_entry",
+  "export_fee": {
+    "network_id": 0
+  },
+  "ledger_index": "validated"
+}
+```

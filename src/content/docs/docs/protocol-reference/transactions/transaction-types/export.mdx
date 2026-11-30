@@ -1,0 +1,163 @@
+---
+title: Export
+description: >-
+  An Export transaction is emitted by a Hook's xport() call. It asks the UNL to
+  multisign a transaction for another XRPL-protocol network on behalf of the
+  Hook's account.
+---
+\[[Source](https://github.com/Xahau/xahaud/blob/export_v2/src/xrpld/app/tx/detail/Export.cpp)]
+
+:::caution[Unreleased]
+Export is under development in [xahaud PR #880](https://github.com/Xahau/xahaud/pull/880) and is not yet enabled on any network. Details may change before release.
+:::
+
+_(Added by the [Export amendment][].)_
+
+An `Export` transaction wraps one transaction for another network (the `ExportedTxn`) that a Hook wants the UNL to multisign. The exporting account has the same address on the other network, and the UNL's export keys form the signer list of that account there. Applying the `Export` reserves a ticket for the exported transaction and opens a short signing window. Validators then add signatures with [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign) transactions, and [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal) closes the window.
+
+For the overview of the feature, see [Export](/docs/features/network-features/export).
+
+### Who creates an Export
+
+An `Export` is an [emitted transaction](/docs/hooks/concepts/emitted-transactions). A Hook creates it by calling [`xport`](/docs/hooks/functions/export/xport), which wraps the supplied transaction in an `Export` and emits it. Nothing is filled in on the way: the `Fee`, `LastLedgerSequence` and the other fields the Hook passes are exactly what the UNL signs. [`xport_prepare`](/docs/hooks/functions/export/xport_prepare) completes a transaction beforehand.
+
+An `Export` cannot be submitted by a user. It carries `EmitDetails`, and a node refuses a submitted transaction that has them; `preflight` also returns `temMALFORMED` for an `Export` without `EmitDetails`.
+
+### Example
+
+```json
+{
+  "TransactionType": "Export",
+  "Account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+  "Sequence": 0,
+  "Fee": "36",
+  "FirstLedgerSequence": 21225474,
+  "LastLedgerSequence": 21225479,
+  "SigningPubKey": "",
+  "NetworkID": 21337,
+  "EmitDetails": {
+    "EmitGeneration": 1,
+    "EmitBurden": "1",
+    "EmitParentTxnID": "A9C28A28B85CD533217F5C0A0C7767666B093FA58A0F2D80026FCC4CD932DDC7",
+    "EmitNonce": "5D3A1F8E0B2C4D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6",
+    "EmitCallback": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+    "EmitHookHash": "4BCC2A0C0C0D3E1A5F6E7D8C9B0A1F2E3D4C5B6A79881706F5E4D3C2B1A09F8E"
+  },
+  "ExportedTxn": {
+    "TransactionType": "Payment",
+    "Account": "rWYkbWkCeg8dP6rXALnjgZSjjLyih5NXm",
+    "Destination": "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe",
+    "Amount": "1000000",
+    "Sequence": 0,
+    "Fee": "60",
+    "SigningPubKey": "",
+    "OperationLimit": 21337,
+    "NetworkID": 1,
+    "LastLedgerSequence": 4300256
+  }
+}
+```
+
+The `Fee` of the outer `Export` is set when the Hook emits it. The inner `Fee` of `60` is `10` drops (the other network's reference fee) times 6 reference fees: one for the transaction and one for each of 5 signers on the account's list there.
+
+### Fields
+
+| Field | JSON Type | \[Internal Type]\[] | Required? | Description |
+| ----- | --------- | ------------------- | --------- | ----------- |
+| `ExportedTxn` | Object | STObject | Yes | The transaction for the other network. It is unsigned and complete, and must pass the checks in [Requirements of the ExportedTxn](#requirements-of-the-exportedtxn). |
+
+Like every emitted transaction, an `Export` also carries `EmitDetails`, `Account` (the Hook's account), `Sequence` `0`, an empty `SigningPubKey` and the other [emitted transaction](/docs/hooks/concepts/emitted-transactions) fields. The only transaction flags allowed are the universal ones.
+
+### Requirements of the ExportedTxn
+
+`preflight` returns `temMALFORMED` unless all of the following hold for the `ExportedTxn`:
+
+* It parses under this network's transaction formats, and is a transaction type, with the fields and flags, that [ExportSchema](#exportable-transactions) allows.
+* `Account` is the `Account` of the `Export`, the Hook's account.
+* `SigningPubKey` is empty, and there is no `TxnSignature`, `Signers` or `EmitDetails`.
+* It is not a pseudo-transaction.
+* `Sequence` is `0`. The ledger gives the transaction a ticket, so it never uses a sequence number.
+* `OperationLimit` is the `NetworkID` of this network, which binds the transaction back to Xahau.
+* The destination is not this network. The destination is the `NetworkID` of the `ExportedTxn`; when absent it is `0` (the XRPL). When exactly one other network is known (one trusted import VL key), `xport_prepare` fills in that network.
+
+`preflight` returns `temBAD_FEE` unless `Fee` is present, in drops, and greater than zero.
+
+The signer list the account holds on the destination network must exist (`tecNO_TARGET` otherwise), and `Fee` must be at least 10 drops times the fee units for the transaction: 1, plus 1 for every signer on that list, plus the extra units the [type table](#exportable-transactions) lists (`tecINSUFF_FEE` otherwise).
+
+`TicketSequence` is normally absent. When it is absent, the ledger assigns the lowest ticket of the account's smallest unused range as the `Export` applies. A Hook may name one itself. It must be a ticket the ledger knows of: unused in the account's pool, or held by an export of the account that is still in flight, which the new export then replaces (`tecNO_ENTRY` otherwise). The last ticket of the pool is reserved for the ledger's own [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto) transactions, and a Hook cannot spend it.
+
+When the destination network has an ID of 1024 or below, the ledger removes `NetworkID` from the stored `ExportedTxn`, because those networks do not accept the field.
+
+### Exportable transactions
+
+Only transactions that both networks read the same way can be exported. `ExportSchema` is a fixed table, and every change to it is gated behind an amendment.
+
+Every exported transaction may carry these common fields: `TransactionType`, `Flags`, `SourceTag`, `Account`, `Sequence`, `LastLedgerSequence`, `AccountTxnID`, `Fee`, `OperationLimit`, `Memos`, `SigningPubKey`, `TicketSequence`, `Signers` and `NetworkID`. Inside `Memos`, only `MemoType`, `MemoData` and `MemoFormat` are allowed. Inside `Signers`, only `Account`, `SigningPubKey` and `TxnSignature` (all required). Inside `SignerEntries`, only `Account` and `SignerWeight` (both required) and `WalletLocator`. Nothing nests deeper.
+
+The table lists the fields allowed in addition, with the required ones marked. Flags other than the universal flags must be listed in the Flags column.
+
+| Transaction type | Fields (required in bold) | Flags | Extra fee units |
+| ---------------- | ------------------------- | ----- | --------------- |
+| `Payment` | **`Destination`**, **`Amount`**, `SendMax`, `Paths`, `InvoiceID`, `DestinationTag`, `DeliverMin` | `tfNoRippleDirect`, `tfPartialPayment`, `tfLimitQuality`, `0x00080000` (sponsor-created account on the other network) | 0 |
+| `EscrowCreate` | **`Destination`**, **`Amount`**, `Condition`, `CancelAfter`, `FinishAfter`, `DestinationTag` | none | 0 |
+| `EscrowFinish` | **`Owner`**, **`OfferSequence`**, `Fulfillment`, `Condition` | none | 32 plus 1 per 16 bytes of `Fulfillment`, only if `Fulfillment` is present |
+| `EscrowCancel` | **`Owner`**, **`OfferSequence`** | none | 0 |
+| `AccountSet` | `EmailHash`, `WalletLocator`, `WalletSize`, `MessageKey`, `Domain`, `TransferRate`, `SetFlag`, `ClearFlag`, `TickSize`, `NFTokenMinter` | `tfRequireDestTag`, `tfOptionalDestTag`, `tfRequireAuth`, `tfOptionalAuth`, `tfDisallowXRP`, `tfAllowXRP` | 0 |
+| `OfferCreate` | **`TakerPays`**, **`TakerGets`**, `Expiration`, `OfferSequence` | `tfPassive`, `tfImmediateOrCancel`, `tfFillOrKill`, `tfSell`, `0x00100000` (hybrid offer on the other network) | 0 |
+| `OfferCancel` | **`OfferSequence`** | none | 0 |
+| `TicketCreate` | **`TicketCount`** | none | 0 |
+| `SignerListSet` | **`SignerQuorum`**, `SignerEntries` | none | 0 |
+| `PaymentChannelCreate` | **`Destination`**, **`Amount`**, **`SettleDelay`**, **`PublicKey`**, `CancelAfter`, `DestinationTag` | none | 0 |
+| `PaymentChannelFund` | **`Channel`**, **`Amount`**, `Expiration` | none | 0 |
+| `PaymentChannelClaim` | **`Channel`**, `Amount`, `Balance`, `Signature`, `PublicKey` | `tfRenew`, `tfClose` | 0 |
+| `CheckCreate` | **`Destination`**, **`SendMax`**, `Expiration`, `DestinationTag`, `InvoiceID` | none | 0 |
+| `CheckCash` | **`CheckID`**, `Amount`, `DeliverMin` | none | 0 |
+| `CheckCancel` | **`CheckID`** | none | 0 |
+| `DepositPreauth` | `Authorize`, `Unauthorize` (credential forms are not allowed) | none | 0 |
+| `TrustSet` | `LimitAmount`, `QualityIn`, `QualityOut` | `tfSetfAuth`, `tfSetNoRipple`, `tfClearNoRipple`, `tfSetFreeze`, `tfClearFreeze`, `tfSetDeepFreeze`, `tfClearDeepFreeze` | 0 |
+| `NFTokenMint` | **`NFTokenTaxon`**, `TransferFee`, `Issuer`, `URI`, `Amount`, `Destination`, `Expiration` | `tfBurnable`, `tfOnlyXRP`, `tfTransferable`, `tfMutable` | 0 |
+| `NFTokenBurn` | **`NFTokenID`**, `Owner` | none | 0 |
+
+`AccountDelete` and `SetRegularKey` are deliberately not exportable, because they would remove the account from under the signer list that this ledger keeps for it. A transaction type or field not in the table is refused: `xport` returns `NOT_EXPORTABLE` to the Hook, and a validator does not sign a type that an amendment has closed since the export was created, so that export closes below quorum.
+
+### Transaction cost
+
+The minimum `Fee` of the outer `Export` is the ordinary fee of an emitted transaction, plus `signers + 1` base fees, where `signers` is the number of signer entries on the account's signer list for the destination network (0 if it has none). The `Fee` is deducted from the Hook's account.
+
+The inner `Fee` is paid on the other network by the exporting account there. `xport_prepare` sets it to the fee units of the transaction times the `ExportFee` fee unit for the destination network; see [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee) and [`xport_fee`](/docs/hooks/functions/export/xport_fee).
+
+### What applying an Export does
+
+Applying a successful `Export`, with `E` the exporting account and `D` the destination network:
+
+1. Removes the named ticket, or the next ticket, from the unused tickets in the account's [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter) entry for `D`, and sets it as the `TicketSequence` of the `ExportedTxn`.
+2. Creates an [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn) entry that holds the transaction, the unsigned transaction ID (`TransactionHash`), the ledger sequence (`LedgerSequence`), a copy of the signer list and its quorum, the ID of the `Export` (`ExportTxnID`) and the emitting Hook's hash (`EmitHookHash`).
+3. Creates a [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket) for the ticket in the owner directory of `E`, which adds one to its `OwnerCount`. If a shadow ticket already exists for the ticket, it is pointed at this export instead.
+4. Adds the shadow ticket to the list of exports in flight (`Indexes`) of the Exporter entry. At most 256 exports can be in flight for one account on one network.
+
+The Hook is called back through `cbak` when the export returns or fails; see [`xport`](/docs/hooks/functions/export/xport). If the `Export` itself fails to apply, the Hook that emitted it gets `cbak` with `what` set to `1`.
+
+### Error cases
+
+| Result | Condition |
+| ------ | --------- |
+| `temDISABLED` | The Export amendment is not enabled. |
+| `temINVALID_FLAG` | `Flags` has a flag other than the universal flags. |
+| `temMALFORMED` | The transaction has no `EmitDetails`, or the `ExportedTxn` fails [the requirements above](#requirements-of-the-exportedtxn). |
+| `temBAD_FEE` | The `ExportedTxn` has no `Fee`, the `Fee` is not in drops, or it is not greater than zero. |
+| `tecNO_TARGET` | The account has no signer list on the destination network. |
+| `tecNO_ENTRY` | The named `TicketSequence` is not usable, or the account has no ticket it may spend. |
+| `tecINSUFF_FEE` | The inner `Fee` is below 10 drops times the fee units of the transaction. A signer list that grew after the Hook prepared the export causes this. |
+| `tecINSUFFICIENT_RESERVE` | The account cannot cover the reserve for the shadow ticket. |
+| `tecDIR_FULL` | The account already has 256 exports in flight on that network, or its owner directory is full. |
+| `tecDUPLICATE` | An export with the same unsigned transaction ID already exists in this ledger. |
+
+### Related
+
+* [Export](/docs/features/network-features/export): Overview of the feature
+* [ExportSign](/docs/protocol-reference/transactions/transaction-types/exportsign): A validator's signature over the export
+* [ExportFinal](/docs/protocol-reference/transactions/pseudo-transaction-types/exportfinal): Closes the signing window
+* [ExportAuto](/docs/protocol-reference/transactions/pseudo-transaction-types/exportauto): The ledger's own exports for an exporter
+* [Import](/docs/protocol-reference/transactions/transaction-types/import): Brings the result back
+* [`xport`](/docs/hooks/functions/export/xport), [`xport_prepare`](/docs/hooks/functions/export/xport_prepare), [`xport_tickets`](/docs/hooks/functions/export/xport_tickets), [`xport_ticket`](/docs/hooks/functions/export/xport_ticket), [`xport_fee`](/docs/hooks/functions/export/xport_fee): Hook API functions
+* [Exporter](/docs/protocol-reference/ledger-data/ledger-objects-types/exporter), [ExportedTxn](/docs/protocol-reference/ledger-data/ledger-objects-types/exported-txn), [ShadowTicket](/docs/protocol-reference/ledger-data/ledger-objects-types/shadow-ticket), [ExportFee](/docs/protocol-reference/ledger-data/ledger-objects-types/export-fee): Ledger entries
