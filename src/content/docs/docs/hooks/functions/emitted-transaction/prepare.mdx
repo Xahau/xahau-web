@@ -15,8 +15,9 @@ import { Tabs, TabItem, LinkButton } from '@astrojs/starlight/components';
 
 _(Requires the [HooksUpdate2 amendment](/docs/features/amendments/#hooksupdate2).)_
 
-* Reads a partial serialized transaction from `read_ptr`/`read_len`. The input must contain at minimum the `TransactionType` and all fields required by that transaction type, but included emission-specific fields will be **overwritten**.
-* Automatically injects all fields required for emission: `Account` (the Hook account), `Sequence` (0), `SigningPubKey` (all zeros), `Fee` (computed), `FirstLedgerSequence` (current ledger + 1), `LastLedgerSequence` (current ledger + 5), and `EmitDetails`.
+* Reads a partial serialized transaction from `read_ptr`/`read_len`. The input must contain at minimum the `TransactionType` and all fields required by that transaction type.
+* Always sets `Account` (the Hook account), `Sequence` (0), `SigningPubKey` (all zeros) and `Fee` (computed from the prepared transaction, as [`etxn_fee_base()`](/docs/hooks/functions/emitted-transaction/etxn_fee_base) does). Any values the input has for these fields are **overwritten**.
+* Adds `FirstLedgerSequence` (current ledger + 1), `LastLedgerSequence` (current ledger + 5) and `EmitDetails` only if the input doesn't already contain them. Values that are present are **kept**.
 * Writes the complete, emission-ready transaction blob to `write_ptr`.
 * The output can be passed directly to [`emit()`](/docs/hooks/functions/emitted-transaction/emit).
 * `etxn_reserve()` must be called before `prepare()`.
@@ -95,7 +96,7 @@ const prepared_txn = prepare({
 | Name       | Type      | Description                                                                                                                      |
 | ---------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `write_ptr` | uint32_t | Pointer to a buffer to receive the complete prepared transaction blob.                                                           |
-| `write_len` | uint32_t | Length of the write buffer. Must be large enough to hold the prepared transaction (input size + injected fields).                |
+| `write_len` | uint32_t | Length of the write buffer. Make it large enough to hold the prepared transaction (input size + injected fields). xahaud doesn't currently check the prepared size against `write_len`, so a smaller buffer is overrun. |
 | `read_ptr`  | uint32_t | Pointer to a partial serialized transaction. Must include `TransactionType` and all type-specific required fields.               |
 | `read_len`  | uint32_t | Length of the input transaction.                                                                                                  |
 
@@ -114,7 +115,7 @@ const prepared_txn = prepare({
 
 | Type     | Description                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| int64_t | On success, the number of bytes written to `write_ptr` (the size of the prepared transaction blob). The returned value is the length of the prepared transaction. Pass the original buffer as `read_ptr` and the returned length as `read_len` when calling `emit()`.<br /><br />If negative, an error:<br />`OUT_OF_BOUNDS` — pointers/lengths fall outside hook memory.<br />`PREREQUISITE_NOT_MET` — `etxn_reserve()` must be called before `prepare()`.<br />`INVALID_ARGUMENT` — the input blob is not a valid serialized transaction, or the transaction cannot be prepared (e.g. fee computation failed).<br />`INTERNAL_ERROR` — failed to generate `EmitDetails` or re-serialize the transaction. |
+| int64_t | On success, the number of bytes written to `write_ptr` (the size of the prepared transaction blob). Pass the `write_ptr` buffer as `read_ptr` and the returned length as `read_len` when calling `emit()`.<br /><br />If negative, an error:<br />`OUT_OF_BOUNDS` — pointers/lengths fall outside hook memory.<br />`PREREQUISITE_NOT_MET` — `etxn_reserve()` must be called before `prepare()`.<br />`INVALID_ARGUMENT` — the input blob is not a valid serialized transaction, or the transaction cannot be prepared (e.g. fee computation failed).<br />`INTERNAL_ERROR` — failed to generate `EmitDetails` or re-serialize the transaction. |
 
 </TabItem>
 
